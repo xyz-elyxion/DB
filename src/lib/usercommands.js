@@ -89,13 +89,6 @@ export const USER_COMMANDS = [
         .setName("roles")
         .setDescription("Comma-separated roles, e.g. Student, Prefect")
         .setMaxLength(320),
-    )
-    .addIntegerOption((option) =>
-      option
-        .setName("reputation")
-        .setDescription("Reputation points to start them with (default 0)")
-        .setMinValue(0)
-        .setMaxValue(1_000_000),
     ),
 
   new SlashCommandBuilder()
@@ -247,7 +240,6 @@ const HANDLERS = {
       class: options.getString("class", true),
       gender: options.getString("gender", true),
       roles: options.getString("roles") ?? undefined,
-      reputation: options.getInteger?.("reputation") ?? 0,
     });
 
     const threadId = await syncUserPost({ forum, users, guild, record });

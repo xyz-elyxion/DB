@@ -1,5 +1,5 @@
 import { EmbedBuilder } from "discord.js";
-import { normalizeReputation } from "./reputation.js";
+import { normalizeFeedback, normalizeReputation } from "./reputation.js";
 import { ageFromDateOfBirth } from "./users.js";
 
 /**
@@ -72,6 +72,13 @@ export function userRecordCard(record, { authorName = null } = {}) {
   const roles = Array.isArray(record.roles) ? record.roles : [];
   // Reputation is stored on the record, next to the rest of it.
   const score = normalizeReputation(record.reputation);
+  const feedback = normalizeFeedback(record.feedback)
+    .slice(0, 3)
+    .map((entry) => {
+      const text = entry.text.length > 140 ? `${entry.text.slice(0, 139)}…` : entry.text;
+      return `⭐ +${entry.points} from <@${entry.fromId}> — ${text}`;
+    })
+    .join("\n");
 
   const name = `${record.firstName ?? ""} ${record.lastName ?? ""}`.trim() || "Unnamed record";
 
@@ -90,6 +97,7 @@ export function userRecordCard(record, { authorName = null } = {}) {
       inline("Class", record.class),
       inline("Gender", record.gender),
       inline("Reputation", `${score} ⭐`),
+      block("Recent feedback", feedback || "No feedback yet"),
       block("Roles", roles.length ? roles.map((role) => `\`${role}\``).join(", ") : "None"),
     ],
     footer: `Last updated ${record.updatedAt?.slice?.(0, 10) ?? "unknown"}`,

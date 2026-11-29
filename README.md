@@ -286,6 +286,7 @@ record. Records are private by default — `/user-info` only posts publicly when
 | Command | What it does | Needs |
 | --- | --- | --- |
 | `/create-user [member] first-name last-name email username date-of-birth class gender [roles]` | Adds a record, unassigned without a member; roles are comma-separated | Manage Server |
+| `/give-reputation member feedback [amount]` | Gives 1–10 reputation points and leaves the feedback on the member's record (once a day) | — |
 | `/user-info [member] [username] [public]` | Shows a record — yours by default | — |
 | `/edit-user [member] [record-username] [first-name] [last-name] [email] [username] [date-of-birth] [class] [gender] [roles] [clear-roles]` | Changes only the fields you give; `roles` replaces the list and `clear-roles` empties it | Manage Server |
 | `/delete-user [member] [username]` | Deletes the record | Manage Server |
@@ -356,16 +357,29 @@ member | first name | last name | email | username | date of birth | class | gen
 
 ### Reputation
 
-Reputation is just a field on the student record, like the class or the roles: a
-whole number of points saved in `USERS_FILE` (`data/users.json`) next to the rest
-of the record and shown on the record card as a *Reputation* field. Staff set it
-when they add a record (`/create-user … reputation: 5`) and change it later with
-`/edit-user reputation: 12`; `reputation: 0` clears it. Dave reads it like any
-other field, so `Dave how much reputation does Ada have?` answers from the
-database.
+Reputation is a field on the student record, like the class or the roles: a whole
+number of points saved in `USERS_FILE` (`data/users.json`) next to the rest of
+the record and shown on the record card as a *Reputation* field. New records
+start at 0, and staff can correct a total with `/edit-user reputation: 12`
+(`reputation: 0` clears it).
 
-There is no separate reputation store, no giving system and no leaderboard — the
-points exist only on the record they belong to.
+Members give each other reputation with feedback:
+
+```
+/give-reputation member:@Ada feedback:Helped me with the physics homework amount:2
+```
+
+- `amount` is 1–10 points and defaults to 1. The reply is public, so it mentions
+the member and everyone sees the praise.
+- The note is kept on the recipient's record (the newest 20 pieces) and shown
+under *Recent feedback* on their record card.
+- One piece of feedback per member per day, so points can't be farmed; you can't
+praise yourself or a bot, and the member needs a record first.
+- Dave reads reputation like any other field, so `Dave how much reputation does
+  Ada have?` answers from the database.
+
+There is no separate reputation store and no leaderboard — the points and the
+feedback exist only on the record they belong to.
 
 ## Dave, the database assistant
 

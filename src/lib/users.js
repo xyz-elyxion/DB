@@ -2,7 +2,16 @@ import { randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { UserError } from "./errors.js";
-import { normalizeReputation, parseReputation } from "./reputation.js";
+import {
+  FEEDBACK_COOLDOWN_MS,
+  MAX_FEEDBACK_ENTRIES,
+  MAX_REPUTATION,
+  normalizeFeedback,
+  normalizeReputation,
+  parseFeedbackPoints,
+  parseFeedbackText,
+  parseReputation,
+} from "./reputation.js";
 
 export const MAX_ROLES = 10;
 export const MAX_ROLE_LENGTH = 32;
@@ -225,6 +234,7 @@ export function createUserStore({ file = null, guildId = null } = {}) {
           if (record && typeof record === "object") {
             record.id ??= record.userId ?? key;
             record.reputation = normalizeReputation(record.reputation);
+            record.feedback = normalizeFeedback(record.feedback);
           }
         }
       }
@@ -375,6 +385,65 @@ export function createUserStore({ file = null, guildId = null } = {}) {
       guild.users[recordId] = record;
       save();
       return record;
+    },
+
+    /**
+     * Member feedback: awards points and keeps the note on the record. One
+     * member can praise another once a day, so the total can't be farmed.
+     */
+    giveReputation({
+      guildId: gid = guildId,
+      recordId,
+      fromId,
+      amount,
+      feedback,
+      now = new Date(),
+    } = {}) {
+      const guild = bucket(gid);
+      const existing = guild.users[recordId];
+      if (!existing) {
+        throw new UserError(
+          "That member doesn't have a record yet — staff can add one with `/create-user`.",
+        );
+      }
+      if (!fromId) throw new UserError("Only a server member can give reputation.");
+      if (String(existing.userId ?? "") === String(fromId)) {
+        throw new UserError("You can't give reputation to yourself.");
+      }
+
+      const points = parseFeedbackPoints(amount);
+      const text = parseFeedbackText(feedback);
+      const at = new Date(now);
+      if (Number.isNaN(at.getTime())) throw new UserError("That date isn't valid.");
+
+      const entries = normalizeFeedback(existing.feedback);
+      const recent = entries.find(
+        (entry) =>
+          entry.fromId === String(fromId) &&
+          at.getTime() - new Date(entry.at).getTime() < FEEDBACK_COOLDOWN_MS,
+      );
+      if (recent) {
+        const wait = FEEDBACK_COOLDOWN_MS - (at.getTime() - new Date(recent.at).getTime());
+        const hours = Math.max(1, Math.ceil(wait / 3_600_000));
+        const who = existing.userId
+          ? `<@${existing.userId}>`
+          : `**${existing.firstName} ${existing.lastName}**`;
+        throw new UserError(
+          `You already gave ${who} reputation — you can give more in about ${hours} ` +
+            `hour${hours === 1 ? "" : "s"}.`,
+        );
+      }
+
+      const entry = { fromId: String(fromId), points, text, at: at.toISOString() };
+      const record = {
+        ...existing,
+        reputation: Math.min(MAX_REPUTATION, normalizeReputation(existing.reputation) + points),
+        feedback: [entry, ...entries].slice(0, MAX_FEEDBACK_ENTRIES),
+        updatedAt: entry.at,
+      };
+      guild.users[recordId] = record;
+      save();
+      return { record, entry };
     },
 
     /** Returns the deleted record, or null when there was nothing to delete. */

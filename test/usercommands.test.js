@@ -175,22 +175,28 @@ test("/user-info can look someone up by username and post publicly", async () =>
   assert.equal(interaction.replies[0].flags, undefined, "public when asked");
 });
 
-test("reputation is set with /create-user and /edit-user", async () => {
-  const users = store();
+test("reputation isn't part of /create-user; staff correct it with /edit-user", async () => {
+  const json = USER_COMMANDS.find((command) => command.name === "create-user").toJSON();
+  assert.equal(
+    (json.options ?? []).some((option) => option.name === "reputation"),
+    false,
+    "new records start at zero",
+  );
 
+  const users = store();
   const created = interactionFor({
     commandName: "create-user",
     options: { ...OPTIONS, member: { id: "u1" }, reputation: 4 },
   });
   await runUserCommand(created, { users });
-  assert.equal(users.get("g1", "u1").reputation, 4);
+  assert.equal(users.get("g1", "u1").reputation, 0);
 
   const edited = interactionFor({
     commandName: "edit-user",
-    options: { member: { id: "u1" }, reputation: 0 },
+    options: { member: { id: "u1" }, reputation: 6 },
   });
   await runUserCommand(edited, { users });
-  assert.equal(users.get("g1", "u1").reputation, 0, "zero clears the points");
+  assert.equal(users.get("g1", "u1").reputation, 6);
   assert.match(edited.replies[0].content, /Reputation/);
 });
 

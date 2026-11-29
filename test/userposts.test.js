@@ -135,6 +135,9 @@ test("the record card shows every field, the roles section and reputation", () =
     ...FIELDS,
     roles: ["Student", "Prefect"],
     reputation: 4,
+    feedback: [
+      { fromId: "u9", points: 2, text: "Great help in class", at: "2026-01-02T00:00:00Z" },
+    ],
     updatedAt: "2026-01-02T00:00:00Z",
   }).toJSON();
   const fields = Object.fromEntries(embed.fields.map((field) => [field.name, field.value]));
@@ -143,6 +146,7 @@ test("the record card shows every field, the roles section and reputation", () =
   assert.equal(fields.Email, "ada@example.com");
   assert.equal(fields.Roles, "`Student`, `Prefect`");
   assert.equal(fields.Reputation, "4 ⭐");
+  assert.match(fields["Recent feedback"], /Great help in class/);
   assert.match(fields["Date of birth"], /1990-12-10/);
   assert.match(embed.footer.text, /2026-01-02/);
   assert.match(embed.footer.text, /Mirror Bot v2/, "the card is in the current style");
