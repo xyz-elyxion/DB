@@ -16,7 +16,6 @@ const GUARDS = {
 const PROFILE_FIELDS = [
   ["first-name", "firstName", "First name"],
   ["last-name", "lastName", "Last name"],
-  ["email", "email", "Email"],
   ["username", "username", "Username"],
   ["date-of-birth", "dateOfBirth", "Date of birth"],
   ["class", "class", "Class"],
@@ -38,13 +37,6 @@ function addProfileOptions(command, { required = false } = {}) {
         .setDescription("Their last name")
         .setRequired(required)
         .setMaxLength(50),
-    )
-    .addStringOption((option) =>
-      option
-        .setName("email")
-        .setDescription("Their email address (unique)")
-        .setRequired(required)
-        .setMaxLength(254),
     )
     .addStringOption((option) =>
       option
@@ -76,7 +68,9 @@ export const USER_COMMANDS = [
   addProfileOptions(
     new SlashCommandBuilder()
       .setName("create-user")
-      .setDescription("Add a member's name, email, birthday, class and roles to the database.")
+      .setDescription(
+        "Add a member's name, birthday, class and roles — their email follows the username.",
+      )
       .setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild)
       .addUserOption((option) =>
         option
@@ -124,10 +118,7 @@ export const USER_COMMANDS = [
       option.setName("last-name").setDescription("New last name").setMaxLength(50),
     )
     .addStringOption((option) =>
-      option.setName("email").setDescription("New email address").setMaxLength(254),
-    )
-    .addStringOption((option) =>
-      option.setName("username").setDescription("New database username").setMaxLength(32),
+      option.setName("username").setDescription("New database username (moves the email too)").setMaxLength(32),
     )
     .addStringOption((option) =>
       option.setName("date-of-birth").setDescription("YYYY-MM-DD or DD/MM/YYYY").setMaxLength(10),
@@ -174,7 +165,7 @@ export const USER_COMMANDS = [
       option
         .setName("records")
         .setDescription(
-          "One per line: member | first | last | email | username | birthday | class | gender | roles",
+          "One per line: member | first | last | username | birthday | class | gender | roles",
         )
         .setMaxLength(4000),
     )
@@ -204,7 +195,7 @@ export const USER_COMMANDS = [
     ),
 ];
 
-const EXTRA_LABELS = { reputation: "Reputation", roles: "Roles" };
+const EXTRA_LABELS = { email: "Email", reputation: "Reputation", roles: "Roles" };
 const fieldLabel = (field) =>
   PROFILE_FIELDS.find(([, key]) => key === field)?.[2] ?? EXTRA_LABELS[field] ?? field;
 
@@ -234,7 +225,6 @@ const HANDLERS = {
       createdBy: moderator?.id ?? null,
       firstName: options.getString("first-name", true),
       lastName: options.getString("last-name", true),
-      email: options.getString("email", true),
       username: options.getString("username", true),
       dateOfBirth: options.getString("date-of-birth") ?? undefined,
       class: options.getString("class", true),
@@ -353,7 +343,7 @@ const HANDLERS = {
     if (!text.trim()) {
       throw new UserError(
         "Paste at least one line, or attach a .txt/.csv file. One record per line: " +
-          "member | first name | last name | email | username | date of birth | class | gender | roles",
+          "member | first name | last name | username | date of birth | class | gender | roles",
       );
     }
 

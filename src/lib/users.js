@@ -24,6 +24,14 @@ const CLASS_PATTERN = /^[\p{L}\p{N}\p{M} '.,&/()#-]{1,40}$/u;
 
 const clean = (value) => String(value ?? "").replace(/\s+/g, " ").trim();
 
+/** Every account gets one email: the username at the school's domain. */
+export const SCHOOL_EMAIL_DOMAIN = "schools.vic.edu.au";
+
+export function schoolEmailFor(username) {
+  const name = clean(username).toLowerCase();
+  return name ? `${name}@${SCHOOL_EMAIL_DOMAIN}` : "";
+}
+
 /** How to name the record that already holds a taken username or email. */
 const describeOwner = (record) =>
   record.userId
@@ -144,11 +152,17 @@ export function normalizeProfile(input = {}, { partial = false } = {}) {
   }
 
   if (wanted("email")) {
-    const value = text("email", "Email", 254).toLowerCase();
-    if (!EMAIL_PATTERN.test(value)) {
-      throw new UserError("That email doesn't look right — it should look like name@example.com.");
+    const given = clean(read("email"));
+    // The email is normally worked out from the username further down; an
+    // explicit one (older saves and internal callers) still wins.
+    if (given) {
+      const value = given.toLowerCase();
+      if (value.length > 254) throw new UserError("Email must be 254 characters or fewer.");
+      if (!EMAIL_PATTERN.test(value)) {
+        throw new UserError("That email doesn't look right — it should look like name@example.com.");
+      }
+      profile.email = value;
     }
-    profile.email = value;
   }
 
   if (wanted("username")) {
@@ -159,6 +173,9 @@ export function normalizeProfile(input = {}, { partial = false } = {}) {
       );
     }
     profile.username = value;
+    // Changing the username moves the email with it: mawa5 ->
+    // mawa5@schools.vic.edu.au, so the two can never drift apart.
+    if (!clean(read("email"))) profile.email = schoolEmailFor(value);
   }
 
   if (wanted("dateOfBirth")) {

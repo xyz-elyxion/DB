@@ -6,7 +6,6 @@ import { createUserStore } from "../src/lib/users.js";
 const OPTIONS = {
   "first-name": "Ada",
   "last-name": "Lovelace",
-  email: "ada@example.com",
   username: "ada.l",
   "date-of-birth": "1990-12-10",
   class: "10A",
@@ -101,6 +100,13 @@ test("every command payload is valid for Discord", () => {
 });
 
 test("/create-user needs Manage Server and stores the record", async () => {
+  const json = USER_COMMANDS.find((command) => command.name === "create-user").toJSON();
+  assert.equal(
+    (json.options ?? []).some((option) => option.name === "email"),
+    false,
+    "the email comes from the username, so there is no email option",
+  );
+
   const users = store();
 
   const denied = interactionFor({
@@ -120,6 +126,7 @@ test("/create-user needs Manage Server and stores the record", async () => {
 
   const record = users.get("g1", "u1");
   assert.equal(record.firstName, "Ada");
+  assert.equal(record.email, "ada.l@schools.vic.edu.au", "the email follows the username");
   assert.equal(record.createdBy, "mod");
   assert.deepEqual(record.roles, ["Student", "Prefect"]);
   assert.match(interaction.replies[0].content, /Created a record for <@u1>/);
@@ -132,7 +139,7 @@ test("/create-user explains a taken username", async () => {
 
   const interaction = interactionFor({
     commandName: "create-user",
-    options: { ...OPTIONS, member: { id: "u2" }, email: "other@example.com" },
+    options: { ...OPTIONS, member: { id: "u2" } },
   });
   await runUserCommand(interaction, { users });
 
@@ -198,6 +205,22 @@ test("reputation isn't part of /create-user; staff correct it with /edit-user", 
   await runUserCommand(edited, { users });
   assert.equal(users.get("g1", "u1").reputation, 6);
   assert.match(edited.replies[0].content, /Reputation/);
+});
+
+test("changing a username moves the email with it", async () => {
+  const users = store();
+  users.create({ guildId: "g1", userId: "u1", ...FIELDS });
+
+  const interaction = interactionFor({
+    commandName: "edit-user",
+    options: { member: { id: "u1" }, username: "ada.new" },
+  });
+  await runUserCommand(interaction, { users });
+
+  const record = users.get("g1", "u1");
+  assert.equal(record.username, "ada.new");
+  assert.equal(record.email, "ada.new@schools.vic.edu.au");
+  assert.match(interaction.replies[0].content, /Username, Email/);
 });
 
 test("/user-info explains when there is no record", async () => {
