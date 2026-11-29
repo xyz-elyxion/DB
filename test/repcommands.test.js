@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { REP_COMMANDS, runRepCommand } from "../src/lib/repcommands.js";
+import { createDbChangeStore } from "../src/lib/dbchanges.js";
 import { createUserStore } from "../src/lib/users.js";
 
 const FIELDS = {
@@ -133,6 +134,24 @@ test("feedback needs a record and only one note per day", async () => {
   await runRepCommand(again, { users, guild: { id: "g1" } });
   assert.match(again.replies[0].content, /already gave/);
   assert.equal(ada(users).reputation, 1, "the second note adds nothing");
+});
+
+test("reputation given is recorded for the daily summary", async () => {
+  const { users } = storeWithAda();
+  const changes = createDbChangeStore({ guildId: "g1" });
+
+  await runRepCommand(
+    interactionFor({ options: { username: "ada.l", feedback: "Great help", amount: 2 } }),
+    { users, guild: { id: "g1" }, changes },
+  );
+
+  const entries = changes.since("g1");
+  assert.equal(entries.length, 1);
+  assert.equal(entries[0].action, "reputation");
+  assert.equal(entries[0].by, "u2");
+  assert.equal(entries[0].points, 2);
+  assert.equal(entries[0].note, "Great help");
+  assert.equal(entries[0].name, "Ada Lovelace");
 });
 
 test("commands that aren't reputation commands are left alone", async () => {

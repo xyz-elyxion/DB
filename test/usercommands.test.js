@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { USER_COMMANDS, runUserCommand } from "../src/lib/usercommands.js";
+import { createDbChangeStore } from "../src/lib/dbchanges.js";
 import { createUserStore } from "../src/lib/users.js";
 
 const OPTIONS = {
@@ -45,6 +46,9 @@ function interactionFor({ commandName, options = {}, can = true, userId = "mod" 
       getInteger(name) {
         return options[name] ?? null;
       },
+      getChannel(name) {
+        return options[name] ?? null;
+      },
     },
     async reply(payload) {
       replies.push(payload);
@@ -61,6 +65,7 @@ test("the database has create, view, edit and delete commands", () => {
     [
       "clean-user-forum",
       "create-user",
+      "database-digest",
       "delete-user",
       "edit-user",
       "mass-add-users",
@@ -321,6 +326,63 @@ test("a slow command acknowledges at once and fills the reply in later", async (
   assert.deepEqual(deferred, [{ flags: 64 }], "acknowledged privately and immediately");
   assert.equal(edits.length, 1);
   assert.match(edits[0].content, /Created \*\*Ada Lovelace\*\*/);
+});
+
+test("database changes are recorded for the daily summary", async () => {
+  const users = store();
+  const changes = createDbChangeStore({ guildId: "g1" });
+
+  await runUserCommand(interactionFor({ commandName: "create-user", options: OPTIONS }), {
+    users,
+    changes,
+  });
+  await runUserCommand(
+    interactionFor({
+      commandName: "edit-user",
+      options: { "record-username": "ada.l", class: "11B" },
+    }),
+    { users, changes },
+  );
+  await runUserCommand(
+    interactionFor({ commandName: "delete-user", options: { username: "ada.l" } }),
+    { users, changes },
+  );
+
+  const entries = changes.since("g1");
+  assert.deepEqual(
+    entries.map((entry) => entry.action),
+    ["create", "update", "delete"],
+  );
+  assert.equal(entries[0].by, "mod");
+  assert.equal(entries[0].name, "Ada Lovelace");
+  assert.deepEqual(entries[1].fields, [{ field: "class", from: "10A", to: "11B" }]);
+  assert.equal(entries[2].username, "ada.l");
+});
+
+test("/database-digest remembers the channel and hour", async () => {
+  const users = store();
+  const changes = createDbChangeStore({ guildId: "g1" });
+
+  const interaction = interactionFor({
+    commandName: "database-digest",
+    options: { channel: { id: "db-updates" }, hour: 7 },
+  });
+  assert.equal(await runUserCommand(interaction, { users, changes }), true);
+
+  const settings = changes.settings("g1");
+  assert.equal(settings.channelId, "db-updates");
+  assert.equal(settings.hour, 7);
+  assert.match(interaction.replies[0].content, /<#db-updates>/);
+  assert.match(interaction.replies[0].content, /07:00/);
+  assert.equal(interaction.replies[0].flags, 64, "private confirmation");
+
+  const denied = interactionFor({
+    commandName: "database-digest",
+    options: { channel: { id: "db-updates" } },
+    can: false,
+  });
+  await runUserCommand(denied, { users, changes });
+  assert.match(denied.replies[0].content, /Manage Server/);
 });
 
 test("commands that are not user commands are left for the other handlers", async () => {

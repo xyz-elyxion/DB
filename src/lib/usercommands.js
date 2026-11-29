@@ -1,4 +1,9 @@
-import { MessageFlags, PermissionFlagsBits, SlashCommandBuilder } from "discord.js";
+import {
+  ChannelType,
+  MessageFlags,
+  PermissionFlagsBits,
+  SlashCommandBuilder,
+} from "discord.js";
 import { UserError, describeError } from "./errors.js";
 import { addMassRecords } from "./massusers.js";
 import { cleanUserForum, retireUserPost, syncUserPost, userRecordEmbed } from "./userposts.js";
@@ -10,6 +15,7 @@ const GUARDS = {
   "delete-user": { bit: PermissionFlagsBits.ManageGuild, label: "Manage Server" },
   "mass-add-users": { bit: PermissionFlagsBits.ManageGuild, label: "Manage Server" },
   "clean-user-forum": { bit: PermissionFlagsBits.ManageGuild, label: "Manage Server" },
+  "database-digest": { bit: PermissionFlagsBits.ManageGuild, label: "Manage Server" },
 };
 
 /** Slash option name -> stored field, plus the label used in replies. */
@@ -185,6 +191,25 @@ export const USER_COMMANDS = [
         .setName("confirm")
         .setDescription("Actually delete them — leave this off to only list what would go"),
     ),
+
+  new SlashCommandBuilder()
+    .setName("database-digest")
+    .setDescription("Post a daily summary of every database change in a channel.")
+    .setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild)
+    .addChannelOption((option) =>
+      option
+        .setName("channel")
+        .setDescription("Where the daily summary is posted")
+        .setRequired(true)
+        .addChannelTypes(ChannelType.GuildText, ChannelType.GuildAnnouncement),
+    )
+    .addIntegerOption((option) =>
+      option
+        .setName("hour")
+        .setDescription("Hour of the day to post it, 0–23 in the bot's time zone (default 18)")
+        .setMinValue(0)
+        .setMaxValue(23),
+    ),
 ];
 
 const EXTRA_LABELS = { email: "Email", reputation: "Reputation", roles: "Roles" };
@@ -202,7 +227,7 @@ function findRecord(users, guildId, username) {
 }
 
 const HANDLERS = {
-  async "create-user"({ guild, options, users, forum, moderator }) {
+  async "create-user"({ guild, options, users, forum, moderator, changes }) {
     const record = users.create({
       guildId: guild.id,
       createdBy: moderator?.id ?? null,
@@ -215,6 +240,7 @@ const HANDLERS = {
       roles: options.getString("roles") ?? undefined,
     });
 
+    changes?.log({ guildId: guild.id, action: "create", record, by: moderator?.id ?? null });
     const threadId = await syncUserPost({ forum, users, guild, record });
 
     return {
@@ -232,7 +258,7 @@ const HANDLERS = {
     return { embeds: [userRecordEmbed(record)] };
   },
 
-  async "edit-user"({ guild, options, users, forum }) {
+  async "edit-user"({ guild, options, users, forum, moderator, changes }) {
     const target = findRecord(users, guild.id, options.getString("record-username", true));
     const patch = {};
 
@@ -251,10 +277,19 @@ const HANDLERS = {
       throw new UserError("Give at least one field to change.");
     }
 
-    const { record, changed } = users.update({
+    const { record, before, changed } = users.update({
       guildId: guild.id,
       recordId: target.id,
       ...patch,
+    });
+
+    changes?.log({
+      guildId: guild.id,
+      action: "update",
+      record,
+      by: moderator?.id ?? null,
+      // Show what each field was and what it became in the daily summary.
+      fields: changed.map((field) => ({ field, from: before[field] ?? null, to: record[field] ?? null })),
     });
     const threadId = await syncUserPost({ forum, users, guild, record });
 
@@ -267,11 +302,12 @@ const HANDLERS = {
     };
   },
 
-  async "delete-user"({ guild, options, users, forum }) {
+  async "delete-user"({ guild, options, users, forum, moderator, changes }) {
     const target = findRecord(users, guild.id, options.getString("username", true));
     const removed = users.remove(guild.id, target.id);
     if (!removed) throw new UserError("That record is already gone.");
 
+    changes?.log({ guildId: guild.id, action: "delete", record: removed, by: moderator?.id ?? null });
     const threadId = await retireUserPost({ forum, guild, record: removed });
 
     return {
@@ -288,6 +324,7 @@ const HANDLERS = {
     users,
     forum,
     moderator,
+    changes,
     respond,
     readAttachment = readAttachmentText,
   }) {
@@ -314,6 +351,9 @@ const HANDLERS = {
       console.log(
         `[users] Imported ${added.length} record(s); ${users.count(guild.id)} stored in total.`,
       );
+      for (const record of added) {
+        changes?.log({ guildId: guild.id, action: "create", record, by: moderator?.id ?? null });
+      }
     }
 
     // The records are on disk now; the forum posts can take a while, so say so
@@ -397,6 +437,27 @@ const HANDLERS = {
     }
 
     return { message: shorten(lines.join("\n")) };
+  },
+
+  async "database-digest"({ guild, options, changes }) {
+    if (!changes) throw new UserError("The database change log isn't running.");
+
+    const channel = options.getChannel("channel", true);
+    if (!channel?.id) throw new UserError("Pick the channel the daily summary goes in.");
+
+    const settings = changes.configure({
+      guildId: guild.id,
+      channelId: channel.id,
+      hour: options.getInteger("hour"),
+    });
+
+    return {
+      message:
+        `🗂️ The daily database summary will be posted in <#${channel.id}> at ` +
+        `**${String(settings.hour).padStart(2, "0")}:00** each day.\n` +
+        "It lists records added, edited and deleted, and reputation given, since the " +
+        "previous summary.",
+    };
   },
 };
 

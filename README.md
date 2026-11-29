@@ -296,6 +296,7 @@ record. Records are private by default — `/user-info` only posts publicly when
 | `/delete-user username` | Deletes the record | Manage Server |
 | `/mass-add-users [records] [file]` | Adds up to 100 records at once from pasted lines or a `.txt`/`.csv` attachment | Manage Server |
 | `/clean-user-forum [mode] [confirm]` | Lists, then deletes, forum posts that no record points at (`mode: all` for every post) | Manage Server |
+| `/database-digest channel [hour]` | Posts a daily summary of what changed in the database | Manage Server |
 
 ### The user forum
 
@@ -404,6 +405,45 @@ with an **Open a ticket** button and remembers the channel and role in
   `closed-0001` and stops replies — the history is kept, nothing is deleted.
 - The bot needs **Manage Channels** in the server, and the staff role needs to be
   able to see the panel's category when that category is private.
+
+### Daily database changes
+
+Every change to the student database is written to `DB_CHANGES_FILE`
+(`data/db-changes.json`) as it happens: records added with `/create-user` or
+`/mass-add-users`, fields changed with `/edit-user`, records removed with
+`/delete-user`, and every piece of reputation given with `/give-reputation`.
+
+A manager picks where the summary goes with `/database-digest channel:#db-updates
+hour:18` (Manage Server). `hour` is 0–23 in the bot's own time zone and defaults
+to 18 (6 pm). Once a day the bot posts everything since the previous summary:
+
+```
+🗂️ **Database changes — 29 November 2026**
+**2** added · **1** edited · **1** deleted · **3** reputation
+
+**Added**
+• **Ada Lovelace** (`ada.l`) — by <@...>
+
+**Edited**
+• **Grace Hopper** (`grace.h`) — Class: 11B → 12A — by <@...>
+
+**Deleted**
+• **Old Record** (`old.record`) — by <@...>
+
+**Reputation**
+• **Ada Lovelace** (`ada.l`) **+2** reputation from <@...>: “Helped with the homework”
+```
+
+- Entries list each record by name and username, who made the change, and for
+  edits the old → new value of every field that moved; reputation entries carry
+  the points and the note.
+- A day with no changes still gets a short *no changes* post, so a missing
+  summary means the bot wasn't running rather than a quiet day.
+- The window starts at the previous summary, so a restart — or a bot that was
+  offline for a few days — posts what it missed, once, at the next hour. A
+  restart on the same day never posts twice.
+- Names in the summary never ping anyone. Changes are kept for 30 days and the
+  summary doesn't change any records.
 
 ## Dave, the database assistant
 

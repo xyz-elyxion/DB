@@ -39,7 +39,7 @@ const nameOf = (record) =>
   `**${record.firstName} ${record.lastName}** (\`${record.username}\`)`;
 
 const HANDLERS = {
-  async "give-reputation"({ interaction, guild, options, users }) {
+  async "give-reputation"({ interaction, guild, options, users, changes }) {
     const username = options.getString("username", true);
     const target = users.findByUsername(guild.id, username);
     if (!target) throw new UserError(`No record with the username **${username}**.`);
@@ -50,6 +50,15 @@ const HANDLERS = {
       fromId: interaction.user.id,
       amount: options.getInteger("amount"),
       feedback: options.getString("feedback", true),
+    });
+
+    changes?.log({
+      guildId: guild.id,
+      action: "reputation",
+      record,
+      by: interaction.user.id,
+      points: entry.points,
+      note: entry.text,
     });
 
     const embed = styledEmbed({

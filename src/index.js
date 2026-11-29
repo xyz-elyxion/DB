@@ -4,6 +4,8 @@ import { applyPlan } from "./lib/builder.js";
 import { createCaseStore } from "./lib/cases.js";
 import { COUNTING_COMMANDS, runCountingCommand } from "./lib/countingcommands.js";
 import { createCountingStore } from "./lib/counting.js";
+import { createDbChangeStore } from "./lib/dbchanges.js";
+import { createDailyDigest } from "./lib/dbdigest.js";
 import { createDaveAgent, daveEndpointHost } from "./lib/dave.js";
 import { DAVE_COMMANDS, runDaveCommand } from "./lib/davecommands.js";
 import { createDaveKeyStore } from "./lib/davekeys.js";
@@ -98,6 +100,9 @@ const counting = createCountingStore({ file: config.countingFile, guildId: confi
 // all on disk in the same file.
 const users = createUserStore({ file: config.usersFile });
 
+// Every database change is logged as it happens and summarised once a day.
+const changes = createDbChangeStore({ file: config.dbChangesFile });
+
 // Support tickets: where the panel lives, who answers, and every ticket opened.
 const tickets = createTicketStore({ file: config.ticketsFile });
 
@@ -135,9 +140,19 @@ console.log(
         "student database.",
 );
 
+const digestTargets = changes.announced();
+console.log(
+  digestTargets.length > 0
+    ? `Database digest: on for ${digestTargets.length} server(s), daily at ` +
+        `${digestTargets.map((target) => `${String(target.hour).padStart(2, "0")}:00`).join(", ")}.`
+    : "Database digest: no channel set yet — run /database-digest to choose where the daily " +
+        "summary goes.",
+);
+
 // The two guilds, once the bot has connected.
 let previewGuild = null;
 let mainGuild = null;
+let digest = null;
 
 if (config.enableMemberEvents) {
   client.on(Events.GuildMemberAdd, async (member) => {
@@ -205,6 +220,7 @@ client.on(Events.InteractionCreate, async (interaction) => {
 
   const handledByUsers = await runUserCommand(interaction, {
     users,
+    changes,
     forum: userForum,
     guild: dataGuild,
   });
@@ -212,6 +228,7 @@ client.on(Events.InteractionCreate, async (interaction) => {
 
   const handledByReputation = await runRepCommand(interaction, {
     users,
+    changes,
     guild: dataGuild,
   });
   if (handledByReputation) return;
@@ -494,6 +511,11 @@ client.once(Events.ClientReady, async (readyClient) => {
   liveReady = true;
   levelsReady = true;
 
+  // The daily database summary: posts at each server's chosen hour, and catches
+  // up on a summary missed while the bot was offline.
+  digest = createDailyDigest({ changes, client: readyClient });
+  digest.start();
+
   const posted = await syncExistingUserPosts({ forum: userForum, users, guild: source });
   if (posted > 0) console.log(`Posted ${posted} stored user record(s) in the user forum.`);
 
@@ -521,6 +543,7 @@ process.on("unhandledRejection", (error) => {
 });
 
 process.on("SIGINT", () => {
+  digest?.stop();
   joinServer?.close();
   client.destroy();
   process.exit(0);
