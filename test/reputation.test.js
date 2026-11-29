@@ -41,16 +41,16 @@ test("points typed into a command have to be a whole number in range", () => {
 
 test("reputation is a field on the record, changed like the rest of it", () => {
   const users = createUserStore({ guildId: "g1" });
-  const ada = users.create({ guildId: "g1", userId: "u2", ...FIELDS, reputation: 3 });
+  const ada = users.create({ guildId: "g1", ...FIELDS, reputation: 3 });
   assert.equal(ada.reputation, 3, "staff can start a record with points");
 
   const { record, changed } = users.update({ guildId: "g1", recordId: ada.id, reputation: 9 });
   assert.deepEqual(changed, ["reputation"]);
   assert.equal(record.reputation, 9);
-  assert.equal(users.get("g1", "u2").reputation, 9);
+  assert.equal(users.get("g1", ada.id).reputation, 9);
 
   users.update({ guildId: "g1", recordId: ada.id, reputation: 0 });
-  assert.equal(users.get("g1", "u2").reputation, 0, "zero clears the points");
+  assert.equal(users.get("g1", ada.id).reputation, 0, "zero clears the points");
 });
 
 test("records start at zero and the points survive a restart", () => {
@@ -59,13 +59,13 @@ test("records start at zero and the points survive a restart", () => {
 
   try {
     const users = createUserStore({ file, guildId: "g1" });
-    const ada = users.create({ guildId: "g1", userId: "u2", ...FIELDS });
+    const ada = users.create({ guildId: "g1", ...FIELDS });
     assert.equal(ada.reputation, 0);
 
     users.update({ guildId: "g1", recordId: ada.id, reputation: 12 });
 
     const again = createUserStore({ file, guildId: "g1" });
-    assert.equal(again.get("g1", "u2").reputation, 12);
+    assert.equal(again.findByUsername("g1", "ada.l").reputation, 12);
   } finally {
     rmSync(folder, { recursive: true, force: true });
   }
@@ -73,7 +73,7 @@ test("records start at zero and the points survive a restart", () => {
 
 test("member feedback adds points and keeps the note on the record", () => {
   const users = createUserStore({ guildId: "g1" });
-  const ada = users.create({ guildId: "g1", userId: "u2", ...FIELDS });
+  const ada = users.create({ guildId: "g1", ...FIELDS });
 
   const { record, entry } = users.giveReputation({
     guildId: "g1",
@@ -86,12 +86,12 @@ test("member feedback adds points and keeps the note on the record", () => {
   assert.equal(entry.points, 2);
   assert.equal(entry.text, "Helped me with the homework");
   assert.equal(record.reputation, 2);
-  assert.equal(users.get("g1", "u2").feedback[0].fromId, "u3");
+  assert.equal(users.get("g1", ada.id).feedback[0].fromId, "u3");
 });
 
 test("feedback gives one point unless another amount is asked for", () => {
   const users = createUserStore({ guildId: "g1" });
-  const ada = users.create({ guildId: "g1", userId: "u2", ...FIELDS });
+  const ada = users.create({ guildId: "g1", ...FIELDS });
 
   const { record } = users.giveReputation({
     guildId: "g1",
@@ -103,16 +103,9 @@ test("feedback gives one point unless another amount is asked for", () => {
   assert.equal(record.reputation, 1);
 });
 
-test("one member can praise another once a day", () => {
+test("one member can praise a record once a day", () => {
   const users = createUserStore({ guildId: "g1" });
-  const ada = users.create({ guildId: "g1", userId: "u2", ...FIELDS });
-  const grace = users.create({
-    guildId: "g1",
-    userId: "u3",
-    ...FIELDS,
-    email: "grace@example.com",
-    username: "grace.h",
-  });
+  const ada = users.create({ guildId: "g1", ...FIELDS });
 
   users.giveReputation({
     guildId: "g1",
@@ -135,7 +128,7 @@ test("one member can praise another once a day", () => {
     "the same member can't farm points in a day",
   );
 
-  // Somebody else can still praise them, and Ada can't praise herself.
+  // Somebody else can still praise the record.
   users.giveReputation({
     guildId: "g1",
     recordId: ada.id,
@@ -143,17 +136,6 @@ test("one member can praise another once a day", () => {
     feedback: "Kind too",
     now: new Date("2026-01-02T09:00:00Z"),
   });
-  assert.throws(
-    () =>
-      users.giveReputation({
-        guildId: "g1",
-        recordId: ada.id,
-        fromId: "u2",
-        feedback: "Me",
-        now: new Date("2026-01-02T09:00:00Z"),
-      }),
-    /yourself/,
-  );
 
   // A day after the first note the cooldown is over.
   const { record } = users.giveReputation({
@@ -165,7 +147,6 @@ test("one member can praise another once a day", () => {
   });
   assert.equal(record.reputation, 3);
   assert.equal(record.feedback.length, 3, "every note is kept, newest first");
-  assert.equal(grace.reputation, 0);
 });
 
 test("feedback and its points survive a restart", () => {
@@ -174,7 +155,7 @@ test("feedback and its points survive a restart", () => {
 
   try {
     const users = createUserStore({ file, guildId: "g1" });
-    const ada = users.create({ guildId: "g1", userId: "u2", ...FIELDS });
+    const ada = users.create({ guildId: "g1", ...FIELDS });
     users.giveReputation({
       guildId: "g1",
       recordId: ada.id,
@@ -184,7 +165,7 @@ test("feedback and its points survive a restart", () => {
     });
 
     const again = createUserStore({ file, guildId: "g1" });
-    const record = again.get("g1", "u2");
+    const record = again.findByUsername("g1", "ada.l");
     assert.equal(record.reputation, 3);
     assert.equal(record.feedback[0].text, "Helped at the science fair");
   } finally {
@@ -232,7 +213,9 @@ test("old saves load their score, and records with none read zero", () => {
 
   try {
     const users = createUserStore({ file, guildId: "g1" });
-    assert.equal(users.get("g1", "u2").reputation, 5);
+    const ada = users.get("g1", "u2");
+    assert.equal(ada.reputation, 5);
+    assert.equal("userId" in ada, false, "the old member link is dropped");
     assert.equal(users.get("g1", "u3").reputation, 0);
   } finally {
     rmSync(folder, { recursive: true, force: true });

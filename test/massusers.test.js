@@ -5,8 +5,8 @@ import { createUserStore } from "../src/lib/users.js";
 import { USER_COMMANDS, runUserCommand } from "../src/lib/usercommands.js";
 import { createUserForum } from "../src/lib/userposts.js";
 
-const ADA = "<@111111111111111111> | Ada | Lovelace | ada.l | 1990-12-10 | 10A | Female | Student, Prefect";
-const GRACE = "<@222222222222222222> | Grace | Hopper | grace.h | 1906-12-09 | 11B | Female";
+const ADA = "Ada | Lovelace | ada.l | 1990-12-10 | 10A | Female | Student, Prefect";
+const GRACE = "Grace | Hopper | grace.h | 1906-12-09 | 11B | Female";
 
 function fakeForum() {
   const posts = [];
@@ -95,23 +95,23 @@ test("the mass add command is registered with the user database", () => {
 
 test("lines are read with pipes, tabs, mentions and comments", () => {
   const text = [
-    "# member | first | last | username | birthday | class | gender | roles",
+    "# first | last | username | birthday | class | gender | roles",
     ADA,
-    "<@!222222222222222222>\tGrace\tHopper\tgrace.h\t1906-12-09\t11B\tFemale",
+    "Grace\tHopper\tgrace.h\t1906-12-09\t11B\tFemale",
     "// a comment",
     "",
-    "333333333333333333 ; Alan ; Turing ; alan.t ; 1912-06-23 ; 12C ; Male ; Prefect",
+    "Alan ; Turing ; alan.t ; 1912-06-23 ; 12C ; Male ; Prefect",
   ].join("\n");
 
   const { records, problems } = parseMassRecords(text);
   assert.equal(problems.length, 0);
   assert.equal(records.length, 3);
   assert.deepEqual(
-    records.map((record) => [record.userId, record.firstName, record.username]),
+    records.map((record) => [record.firstName, record.username]),
     [
-      ["111111111111111111", "Ada", "ada.l"],
-      ["222222222222222222", "Grace", "grace.h"],
-      ["333333333333333333", "Alan", "alan.t"],
+      ["Ada", "ada.l"],
+      ["Grace", "grace.h"],
+      ["Alan", "alan.t"],
     ],
   );
   assert.equal(records[2].roles, "Prefect");
@@ -121,9 +121,8 @@ test("lines are read with pipes, tabs, mentions and comments", () => {
 test("bad lines are reported without dropping the good ones", () => {
   const { records, problems } = parseMassRecords(
     [
-      "not-a-member | Ada | Lovelace | ada.l | 1990-12-10 | 10A | Female",
-      "111111111111111111 | Ada | Lovelace | ada.l",
-      "111111111111111111 | Ada | Lovelace | ada.l | 1990-12-10 | 10A | Female | a | b",
+      "Ada | Lovelace | ada.l",
+      "Ada | Lovelace | ada.l | 1990-12-10 | 10A | Female | a | b",
       "no separators here",
     ].join("\n"),
   );
@@ -131,12 +130,11 @@ test("bad lines are reported without dropping the good ones", () => {
   assert.equal(records.length, 0);
   assert.deepEqual(
     problems.map((problem) => problem.line),
-    [1, 2, 3, 4],
+    [1, 2, 3],
   );
-  assert.match(problems[0].reason, /isn't a member/);
-  assert.match(problems[1].reason, /7 or 8 fields/);
-  assert.match(problems[2].reason, /comma-separated field/);
-  assert.match(problems[3].reason, /separate the fields/);
+  assert.match(problems[0].reason, /6 or 7 fields/);
+  assert.match(problems[1].reason, /comma-separated field/);
+  assert.match(problems[2].reason, /separate the fields/);
 });
 
 test("every valid line becomes a record, failures keep their line number", () => {
@@ -147,8 +145,8 @@ test("every valid line becomes a record, failures keep their line number", () =>
     createdBy: "mod",
     text: [
       ADA,
-      "<@444444444444444444> | Ada | Again | ada.l | 1991-01-01 | 10A | Female",
-      "<@555555555555555555> | Bad | Gender | bad.gender | 1992-01-01 | 10A | X",
+      "Ada | Again | ada.l | 1991-01-01 | 10A | Female",
+      "Bad | Gender | bad.gender | 1992-01-01 | 10A | X",
       GRACE,
     ].join("\n"),
   });
@@ -162,27 +160,30 @@ test("every valid line becomes a record, failures keep their line number", () =>
   assert.match(problems[0].reason, /username \*\*ada\.l\*\* is already used/);
   assert.match(problems[1].reason, /gender/i);
   assert.equal(users.count("g1"), 2);
-  assert.equal(users.get("g1", "111111111111111111").createdBy, "mod");
+  assert.equal(users.findByUsername("g1", "ada.l").createdBy, "mod");
 });
 
-test("a mass line can leave the member unassigned", () => {
-  const line = "- | Alan | Turing | alan.t |  | 12C | Male";
+test("records aren't tied to a member, and the birthday can be blank", () => {
+  const line = "Alan | Turing | alan.t |  | 12C | Male";
   const { records, problems } = parseMassRecords(line);
   assert.equal(problems.length, 0);
-  assert.equal(records[0].userId, null);
+  assert.equal("userId" in records[0], false);
 
   const users = createUserStore({ guildId: "g1" });
   const { added } = addMassRecords({ users, guildId: "g1", text: line });
   assert.equal(added.length, 1);
-  assert.equal(added[0].userId, null);
+  assert.equal("userId" in added[0], false);
   assert.equal(added[0].dateOfBirth, null, "an empty birthday is allowed");
   assert.equal(users.findByUsername("g1", "alan.t").class, "12C");
+
+  const legacy = "- | Old | Format | old.format | 1912-06-23 | 12C | Male";
+  assert.equal(parseMassRecords(legacy).problems.length, 0, "an old member column is ignored");
 });
 
 test("too many records at once are refused rather than half-added", () => {
   const users = createUserStore({ guildId: "g1" });
   const line = (index) =>
-    `<@${String(100000000000000000 + index)}> | First${index} | Last${index} | person${index} | 1990-01-01 | 10A | Female`;
+    `First${index} | Last${index} | person${index} | 1990-01-01 | 10A | Female`;
 
   const text = Array.from({ length: MAX_MASS_RECORDS + 1 }, (_, index) => line(index)).join("\n");
 
@@ -194,7 +195,7 @@ test("nothing to add is explained with the format", () => {
   const users = createUserStore({ guildId: "g1" });
   assert.throws(
     () => addMassRecords({ users, guildId: "g1", text: "# only a comment\n\n" }),
-    /member \| first name/,
+    /first name \| last name/,
   );
 });
 
@@ -262,7 +263,6 @@ test("the command reports skipped lines and still adds the rest", async () => {
   const users = createUserStore({ guildId: "g1" });
   users.create({
     guildId: "g1",
-    userId: "111111111111111111",
     firstName: "Ada",
     lastName: "Lovelace",
     email: "ada@example.com",
@@ -278,7 +278,7 @@ test("the command reports skipped lines and still adds the rest", async () => {
   const reply = interaction.replies[0].content;
   assert.match(reply, /Added \*\*1\*\* record/);
   assert.match(reply, /Skipped \*\*1\*\* line/);
-  assert.match(reply, /line 1 .*already has a record/);
+  assert.match(reply, /line 1 .*username \*\*ada\.l\*\* is already used/);
   assert.equal(posts.length, 1);
 });
 
@@ -329,7 +329,7 @@ test("progress is reported while the forum posts are made", async () => {
     .split("")
     .map(
       (letter) =>
-        `- | First${letter.toUpperCase()} | Last${letter.toUpperCase()} | person${letter} |  | 10A | Female`,
+        `First${letter.toUpperCase()} | Last${letter.toUpperCase()} | person${letter} |  | 10A | Female`,
     )
     .join("\n");
 

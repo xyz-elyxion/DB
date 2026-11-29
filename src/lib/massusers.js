@@ -3,14 +3,8 @@ import { UserError } from "./errors.js";
 export const MAX_MASS_RECORDS = 100;
 
 const SEPARATORS = ["|", "\t", ";"];
-const MEMBER_PATTERN = /^(?:<@!?(\d{16,20})>|(\d{16,20}))$/;
-
-/** Accepts `<@123>`, `<@!123>` or a bare snowflake. */
-export function parseMemberId(value) {
-  const match = MEMBER_PATTERN.exec(String(value ?? "").trim());
-  if (!match) return null;
-  return match[1] ?? match[2];
-}
+/** Old lines that still begin with a member mention, id or dash. */
+const MEMBER_PREFIX = /^(?:<@!?\d{16,20}>|\d{16,20}|-)$/;
 
 function splitFields(line) {
   for (const separator of SEPARATORS) {
@@ -25,15 +19,15 @@ const looksLikeEmail = (value) => String(value ?? "").includes("@");
 /**
  * One record per line:
  *
- *   member | first name | last name | username | date of birth | class | gender | roles
+ *   first name | last name | username | date of birth | class | gender | roles
  *
  * The email is not a column: it is always `username@schools.vic.edu.au`.
- * `member` may be left empty (or be `-`) for an unassigned record. Blank lines
- * and lines starting with # or // are ignored, so a pasted sheet can keep its
- * header commented out. Bad lines are reported, not fatal.
+ * Blank lines and lines starting with # or // are ignored, so a pasted sheet
+ * can keep its header commented out. Bad lines are reported, not fatal.
  *
- * Lines in the older format, which had an email before the username, are still
- * read — that email column is ignored and the email comes from the username.
+ * Older lines still work: a leading member column (`<@id>`, a user ID or `-`)
+ * is ignored, and so is an email column before the username. Records aren't
+ * tied to Discord members, so neither column is needed.
  */
 export function parseMassRecords(text) {
   const records = [];
@@ -52,43 +46,32 @@ export function parseMassRecords(text) {
           throw new UserError("separate the fields with |, a tab or ;");
         }
 
-        // Eight or more fields with an @ in the fourth one is the old shape:
-        // member | first | last | email | username | birthday | class | gender | roles.
-        const legacy = parts.length >= 8 && looksLikeEmail(parts[3]);
-        const expected = legacy ? "8 or 9" : "7 or 8";
+        const hasMember = MEMBER_PREFIX.test(parts[0] ?? "");
+        const columns = hasMember ? parts.slice(1) : parts;
+        const hasEmail = columns.length >= 7 && looksLikeEmail(columns[2]);
 
-        if (legacy && parts.length > 9) {
+        const minimum = hasEmail ? 7 : 6;
+        const maximum = hasEmail ? 8 : 7;
+        const expected = `${minimum} or ${maximum}`;
+
+        if (columns.length < minimum) {
+          throw new UserError(`expected ${expected} fields, found ${columns.length}`);
+        }
+        if (columns.length > maximum) {
           throw new UserError(
-            `expected ${expected} fields, found ${parts.length} — put every role in one comma-separated field`,
+            `expected ${expected} fields, found ${columns.length} — put every role in one comma-separated field`,
           );
         }
-        if (!legacy && parts.length > 8) {
-          throw new UserError(
-            `expected ${expected} fields, found ${parts.length} — put every role in one comma-separated field`,
-          );
-        }
-        if ((legacy && parts.length < 8) || (!legacy && parts.length < 7)) {
-          throw new UserError(`expected ${expected} fields, found ${parts.length}`);
-        }
 
-        const [member, firstName, lastName] = parts;
-        const username = legacy ? parts[4] : parts[3];
-        const dateOfBirth = legacy ? parts[5] : parts[4];
-        const className = legacy ? parts[6] : parts[5];
-        const gender = legacy ? parts[7] : parts[6];
-        const roles = (legacy ? parts[8] : parts[7]) ?? "";
-
-        const unassigned = member === "" || member === "-";
-        const userId = unassigned ? null : parseMemberId(member);
-        if (!unassigned && !userId) {
-          throw new UserError(
-            `"${member}" isn't a member — use <@id>, the numeric user ID, or - for an unassigned record`,
-          );
-        }
+        const [firstName, lastName] = columns;
+        const username = hasEmail ? columns[3] : columns[2];
+        const dateOfBirth = hasEmail ? columns[4] : columns[3];
+        const className = hasEmail ? columns[5] : columns[4];
+        const gender = hasEmail ? columns[6] : columns[5];
+        const roles = (hasEmail ? columns[7] : columns[6]) ?? "";
 
         records.push({
           line: lineNumber,
-          userId,
           firstName,
           lastName,
           username,
@@ -111,7 +94,7 @@ export function parseMassRecords(text) {
 
 /**
  * Add every valid line as its own record. A line that fails (bad username,
- * taken username, already has a record) is reported and does not stop the rest.
+ * taken username) is reported and does not stop the rest.
  */
 export function addMassRecords({ users, guildId, text, createdBy = null } = {}) {
   if (!users) throw new UserError("The user database isn't running.");
@@ -120,7 +103,7 @@ export function addMassRecords({ users, guildId, text, createdBy = null } = {}) 
   if (records.length === 0 && problems.length === 0) {
     throw new UserError(
       "There was nothing to add — paste one record per line: " +
-        "member | first name | last name | username | date of birth | class | gender | roles",
+        "first name | last name | username | date of birth | class | gender | roles",
     );
   }
   if (records.length > MAX_MASS_RECORDS) {

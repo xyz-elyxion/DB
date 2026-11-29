@@ -67,16 +67,11 @@ function addProfileOptions(command, { required = false } = {}) {
 export const USER_COMMANDS = [
   addProfileOptions(
     new SlashCommandBuilder()
-      .setName("create-user")
+            .setName("create-user")
       .setDescription(
-        "Add a member's name, birthday, class and roles — their email follows the username.",
+        "Add a student's name, birthday, class and roles — the email follows the username.",
       )
-      .setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild)
-      .addUserOption((option) =>
-        option
-          .setName("member")
-          .setDescription("The member this record belongs to (leave blank to keep it unassigned)"),
-      ),
+      .setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild),
   )
     .addStringOption((option) =>
       option
@@ -87,12 +82,13 @@ export const USER_COMMANDS = [
 
   new SlashCommandBuilder()
     .setName("user-info")
-    .setDescription("Show a member's record — yours by default.")
-    .addUserOption((option) =>
-      option.setName("member").setDescription("Whose record to show"),
-    )
+    .setDescription("Show a student record from the database.")
     .addStringOption((option) =>
-      option.setName("username").setDescription("Look up by database username instead"),
+      option
+        .setName("username")
+        .setDescription("The record's database username")
+        .setRequired(true)
+        .setMaxLength(32),
     )
     .addBooleanOption((option) =>
       option.setName("public").setDescription("Show it to everyone instead of just you"),
@@ -102,13 +98,11 @@ export const USER_COMMANDS = [
     .setName("edit-user")
     .setDescription("Change fields on an existing record — give only what changes.")
     .setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild)
-    .addUserOption((option) =>
-      option.setName("member").setDescription("Whose record to change"),
-    )
     .addStringOption((option) =>
       option
         .setName("record-username")
-        .setDescription("…or the database username of the record to change")
+        .setDescription("The database username of the record to change")
+        .setRequired(true)
         .setMaxLength(32),
     )
     .addStringOption((option) =>
@@ -147,13 +141,11 @@ export const USER_COMMANDS = [
     .setName("delete-user")
     .setDescription("Delete a member's record from the database.")
     .setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild)
-    .addUserOption((option) =>
-      option.setName("member").setDescription("Whose record to delete"),
-    )
     .addStringOption((option) =>
       option
         .setName("username")
-        .setDescription("…or the record's database username (for unassigned records)")
+        .setDescription("The record's database username")
+        .setRequired(true)
         .setMaxLength(32),
     ),
 
@@ -165,7 +157,7 @@ export const USER_COMMANDS = [
       option
         .setName("records")
         .setDescription(
-          "One per line: member | first | last | username | birthday | class | gender | roles",
+          "One per line: first | last | username | birthday | class | gender | roles",
         )
         .setMaxLength(4000),
     )
@@ -199,29 +191,20 @@ const EXTRA_LABELS = { email: "Email", reputation: "Reputation", roles: "Roles" 
 const fieldLabel = (field) =>
   PROFILE_FIELDS.find(([, key]) => key === field)?.[2] ?? EXTRA_LABELS[field] ?? field;
 
-/** Find the record a command points at: by member, or by username when unassigned. */
-function findRecord(users, guildId, { member = null, username = null } = {}) {
-  if (member) {
-    const record = users.get(guildId, member.id);
-    if (!record) throw new UserError(`<@${member.id}> doesn't have a record yet.`);
-    return record;
-  }
+/** Find the record a command points at, by its database username. */
+function findRecord(users, guildId, username) {
+  const needle = String(username ?? "").trim();
+  if (!needle) throw new UserError("Give the record's database username.");
 
-  if (username) {
-    const record = users.findByUsername(guildId, username);
-    if (!record) throw new UserError(`No record with the username **${username}**.`);
-    return record;
-  }
-
-  throw new UserError("Give a member or a database username.");
+  const record = users.findByUsername(guildId, needle);
+  if (!record) throw new UserError(`No record with the username **${needle}**.`);
+  return record;
 }
 
 const HANDLERS = {
   async "create-user"({ guild, options, users, forum, moderator }) {
-    const user = options.getUser("member");
     const record = users.create({
       guildId: guild.id,
-      userId: user?.id ?? null,
       createdBy: moderator?.id ?? null,
       firstName: options.getString("first-name", true),
       lastName: options.getString("last-name", true),
@@ -236,43 +219,21 @@ const HANDLERS = {
 
     return {
       message:
-        `🗂️ Created ${user ? `a record for <@${user.id}>` : "an unassigned record"} — ` +
-        `**${record.firstName} ${record.lastName}** (\`${record.username}\`).` +
+        `🗂️ Created **${record.firstName} ${record.lastName}** (\`${record.username}\`).` +
         `${record.roles.length ? ` Roles: ${record.roles.join(", ")}.` : ""}\n` +
-        (user
-          ? ""
-          : `It isn't linked to a member — find it with \`/user-info username:${record.username}\` ` +
-            `or change it with \`/edit-user record-username:${record.username}\`.\n`) +
-        `Staff can check it with \`/user-info\` or change it with \`/edit-user\`.` +
+        `Check it with \`/user-info username:${record.username}\` or change it with ` +
+        `\`/edit-user record-username:${record.username}\`.` +
         (threadId ? `\nPosted it in the user forum: <#${threadId}>.` : ""),
     };
   },
 
-  async "user-info"({ interaction, guild, options, users }) {
-    const member = options.getUser("member");
-    const username = options.getString("username");
-
-    let record = null;
-    if (member) record = users.get(guild.id, member.id);
-    else if (username) record = users.findByUsername(guild.id, username);
-    else record = users.get(guild.id, interaction.user?.id);
-
-    if (!record) {
-      if (member) throw new UserError(`<@${member.id}> doesn't have a record yet.`);
-      if (username) throw new UserError(`No record with the username **${username}**.`);
-      throw new UserError("You don't have a record yet — staff can add one with `/create-user`.");
-    }
-
-    return {
-      embeds: [userRecordEmbed(record, { authorName: member?.username ?? record.username })],
-    };
+  async "user-info"({ guild, options, users }) {
+    const record = findRecord(users, guild.id, options.getString("username", true));
+    return { embeds: [userRecordEmbed(record)] };
   },
 
   async "edit-user"({ guild, options, users, forum }) {
-    const target = findRecord(users, guild.id, {
-      member: options.getUser("member"),
-      username: options.getString("record-username"),
-    });
+    const target = findRecord(users, guild.id, options.getString("record-username", true));
     const patch = {};
 
     for (const [optionName, field] of PROFILE_FIELDS) {
@@ -297,9 +258,7 @@ const HANDLERS = {
     });
     const threadId = await syncUserPost({ forum, users, guild, record });
 
-    const label = record.userId
-      ? `<@${record.userId}>`
-      : `**${record.firstName} ${record.lastName}**`;
+    const label = `**${record.firstName} ${record.lastName}**`;
     return {
       message:
         `✏️ Updated ${label}: ${changed.map(fieldLabel).join(", ")}.\n` +
@@ -309,10 +268,7 @@ const HANDLERS = {
   },
 
   async "delete-user"({ guild, options, users, forum }) {
-    const target = findRecord(users, guild.id, {
-      member: options.getUser("member"),
-      username: options.getString("username"),
-    });
+    const target = findRecord(users, guild.id, options.getString("username", true));
     const removed = users.remove(guild.id, target.id);
     if (!removed) throw new UserError("That record is already gone.");
 
@@ -321,7 +277,7 @@ const HANDLERS = {
     return {
       message:
         `🗑️ Deleted the record of **${removed.firstName} ${removed.lastName}** ` +
-        `(${removed.userId ? `<@${removed.userId}>` : "unassigned"}).` +
+        `(\`${removed.username}\`).` +
         (threadId ? `\nArchived its forum post: <#${threadId}>.` : ""),
     };
   },
@@ -343,7 +299,7 @@ const HANDLERS = {
     if (!text.trim()) {
       throw new UserError(
         "Paste at least one line, or attach a .txt/.csv file. One record per line: " +
-          "member | first name | last name | username | date of birth | class | gender | roles",
+          "first name | last name | username | date of birth | class | gender | roles",
       );
     }
 

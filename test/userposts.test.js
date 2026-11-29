@@ -25,7 +25,6 @@ const FIELDS = {
 const OPTIONS = {
   "first-name": "Ada",
   "last-name": "Lovelace",
-  email: "ada@example.com",
   username: "ada.l",
   "date-of-birth": "1990-12-10",
   class: "10A",
@@ -131,7 +130,6 @@ test("forum post titles carry the name and are shortened to fit", () => {
 
 test("the record card shows every field, the roles section and reputation", () => {
   const embed = userRecordEmbed({
-    userId: "u1",
     ...FIELDS,
     roles: ["Student", "Prefect"],
     reputation: 4,
@@ -152,7 +150,7 @@ test("the record card shows every field, the roles section and reputation", () =
   assert.match(embed.footer.text, /Mirror Bot v2/, "the card is in the current style");
 });
 
-test("a record without a birthday or member says so on the card", () => {
+test("a record without a birthday says so on the card", () => {
   const embed = userRecordEmbed({
     firstName: "Ada",
     lastName: "Lovelace",
@@ -162,18 +160,17 @@ test("a record without a birthday or member says so on the card", () => {
     class: "10A",
     gender: "Female",
     roles: [],
-    userId: null,
   }).toJSON();
   const fields = Object.fromEntries(embed.fields.map((field) => [field.name, field.value]));
 
   assert.equal(fields["Date of birth"], "Not set");
-  assert.equal(fields.Discord, "Not assigned");
+  assert.equal(fields.Discord, undefined, "no Discord link on the card");
 });
 
 test("creating a record opens a forum post and remembers it", async () => {
   const { guild, posts, forum } = fakeWorld();
   const users = createUserStore({ guildId: "g1" });
-  const record = users.create({ guildId: "g1", userId: "u1", ...FIELDS });
+  const record = users.create({ guildId: "g1", ...FIELDS });
 
   const threadId = await syncUserPost({ forum, users, guild, record });
 
@@ -181,7 +178,7 @@ test("creating a record opens a forum post and remembers it", async () => {
   assert.equal(posts.length, 1);
   assert.equal(posts[0].thread.name, "Ada Lovelace (ada.l)");
   assert.equal(posts[0].message.embeds[0].toJSON().title, "👤 Ada Lovelace");
-  assert.equal(users.get("g1", "u1").forumThreadId, "t1", "the thread id is stored");
+  assert.equal(users.get("g1", record.id).forumThreadId, "t1", "the thread id is stored");
 });
 
 test("new posts are spaced out so Discord's thread limit isn't hit", async () => {
@@ -192,7 +189,6 @@ test("new posts are spaced out so Discord's thread limit isn't hit", async () =>
   for (const [index, username] of ["one", "two", "three"].entries()) {
     const record = users.create({
       guildId: "g1",
-      userId: `u${index}`,
       ...FIELDS,
       username,
       email: `${username}@example.com`,
@@ -208,12 +204,12 @@ test("new posts are spaced out so Discord's thread limit isn't hit", async () =>
 test("editing a record rewrites the same post instead of making a new one", async () => {
   const { guild, posts, forum } = fakeWorld();
   const users = createUserStore({ guildId: "g1" });
-  users.create({ guildId: "g1", userId: "u1", ...FIELDS });
-  await syncUserPost({ forum, users, guild, record: users.get("g1", "u1") });
+  const created = users.create({ guildId: "g1", ...FIELDS });
+  await syncUserPost({ forum, users, guild, record: created });
 
   const { record } = users.update({
     guildId: "g1",
-    recordId: "u1",
+    recordId: created.id,
     username: "ada.new",
     class: "11B",
     roles: "",
@@ -234,11 +230,10 @@ test("editing a record rewrites the same post instead of making a new one", asyn
 test("deleting a record marks the post and archives it", async () => {
   const { guild, posts, forum } = fakeWorld();
   const users = createUserStore({ guildId: "g1" });
-  users.create({ guildId: "g1", userId: "u1", ...FIELDS });
-  const record = users.get("g1", "u1");
+  const record = users.create({ guildId: "g1", ...FIELDS });
   await syncUserPost({ forum, users, guild, record });
 
-  const removed = users.remove("g1", "u1");
+  const removed = users.remove("g1", record.id);
   assert.equal(await retireUserPost({ forum, guild, record: removed }), "t1");
 
   assert.equal(posts[0].thread.archived, true);
@@ -252,19 +247,18 @@ test("the commands put records in the forum and keep it current", async () => {
 
   const created = interactionFor("create-user", {
     ...OPTIONS,
-    member: { id: "u1" },
     roles: "Student, Prefect",
   });
   await runUserCommand(created, { users, forum, guild });
   assert.match(created.replies[0].content, /Posted it in the user forum: <#t1>/);
   assert.equal(posts.length, 1);
 
-  const edited = interactionFor("edit-user", { member: { id: "u1" }, class: "11B" });
+  const edited = interactionFor("edit-user", { "record-username": "ada.l", class: "11B" });
   await runUserCommand(edited, { users, forum, guild });
   assert.match(edited.replies[0].content, /forum post is up to date: <#t1>/);
   assert.equal(posts.length, 1, "the same post is edited");
 
-  const deleted = interactionFor("delete-user", { member: { id: "u1" } });
+  const deleted = interactionFor("delete-user", { username: "ada.l" });
   await runUserCommand(deleted, { users, forum, guild });
   assert.match(deleted.replies[0].content, /Archived its forum post: <#t1>/);
   assert.equal(posts[0].thread.archived, true);
@@ -276,19 +270,19 @@ test("a missing forum never breaks a command", async () => {
   const users = createUserStore({ guildId: "g1" });
   const forum = createUserForum({ channelId: "1575034106188922963" });
 
-  const interaction = interactionFor("create-user", { ...OPTIONS, member: { id: "u1" } });
+  const interaction = interactionFor("create-user", { ...OPTIONS });
   await runUserCommand(interaction, { users, forum });
 
   assert.equal(users.count("g1"), 1);
-  assert.match(interaction.replies[0].content, /Created a record/);
+  assert.match(interaction.replies[0].content, /Created \*\*Ada Lovelace\*\*/);
   assert.doesNotMatch(interaction.replies[0].content, /user forum/);
 });
 
 test("records made before the forum existed are posted on startup", async () => {
   const { guild, posts, forum } = fakeWorld();
   const users = createUserStore({ guildId: "g1" });
-  users.create({ guildId: "g1", userId: "u1", ...FIELDS });
-  users.create({ guildId: "g1", userId: "u2", ...FIELDS, username: "grace.h", email: "grace@example.com" });
+  users.create({ guildId: "g1", ...FIELDS });
+  users.create({ guildId: "g1", ...FIELDS, username: "grace.h", email: "grace@example.com" });
 
   const posted = await syncExistingUserPosts({ forum, users, guild });
 

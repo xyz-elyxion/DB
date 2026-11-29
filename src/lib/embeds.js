@@ -93,7 +93,6 @@ export function userRecordCard(record, { authorName = null } = {}) {
         "Date of birth",
         birthday ? (age === null ? birthday : `${birthday} (age ${age})`) : "Not set",
       ),
-      inline("Discord", record.userId ? `<@${record.userId}>` : "Not assigned"),
       inline("Class", record.class),
       inline("Gender", record.gender),
       inline("Reputation", `${score} ⭐`),
@@ -200,8 +199,6 @@ function oldUserRecord(data) {
   const fields = fieldMap(data);
   const roles = (fields.get("roles") ?? "").replace(/`/g, "").trim();
   const birthday = /^\d{4}-\d{2}-\d{2}/.exec(fields.get("date of birth") ?? "")?.[0] ?? null;
-  const discord = /<@!?(\d+)>/.exec(fields.get("discord") ?? "")?.[1] ?? null;
-
   return userRecordCard(
     {
       firstName: fields.get("first name") ?? "Unknown",
@@ -211,7 +208,6 @@ function oldUserRecord(data) {
       dateOfBirth: birthday,
       class: fields.get("class") ?? "—",
       gender: fields.get("gender") ?? "—",
-      userId: discord,
       roles: roles && lower(roles) !== "none" ? roles.split(/\s*,\s*/).filter(Boolean) : [],
       updatedAt: null,
     },

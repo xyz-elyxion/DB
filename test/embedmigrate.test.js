@@ -82,7 +82,7 @@ test("the old user record becomes the new card, keeping its data", () => {
   assert.equal(data.title, "👤 Ada Lovelace");
   assert.match(data.description, /ada\.l/);
   assert.equal(fields.Email, "ada@example.com");
-  assert.equal(fields.Discord, "<@123456789012345678>");
+  assert.equal(fields.Discord, undefined, "records no longer carry a Discord link");
   assert.equal(fields.Roles, "`Student`, `Prefect`");
   assert.match(fields["Date of birth"], /1990-12-10/);
   assert.match(data.footer.text, /Mirror Bot v2/);

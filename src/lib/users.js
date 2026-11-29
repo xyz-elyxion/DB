@@ -33,10 +33,7 @@ export function schoolEmailFor(username) {
 }
 
 /** How to name the record that already holds a taken username or email. */
-const describeOwner = (record) =>
-  record.userId
-    ? `<@${record.userId}>`
-    : `**${record.firstName} ${record.lastName}** (unassigned)`;
+const describeOwner = (record) => `**${record.firstName} ${record.lastName}**`;
 
 /**
  * Read a date of birth as YYYY-MM-DD or DD/MM/YYYY (also DD-MM-YYYY) and store
@@ -250,6 +247,8 @@ export function createUserStore({ file = null, guildId = null } = {}) {
         for (const [key, record] of Object.entries(guild?.users ?? {})) {
           if (record && typeof record === "object") {
             record.id ??= record.userId ?? key;
+            // Records aren't tied to Discord members any more; drop old links.
+            delete record.userId;
             record.reputation = normalizeReputation(record.reputation);
             record.feedback = normalizeFeedback(record.feedback);
           }
@@ -316,17 +315,14 @@ export function createUserStore({ file = null, guildId = null } = {}) {
     },
 
     /**
-     * `userId` may be left out: the record is then unassigned and gets its own
-     * id, so it can still be found by username, edited and deleted.
+     * Every record gets its own id. Records aren't tied to Discord members, so
+     * a student can be in the database without a Discord account.
      */
-    create({ guildId: gid = guildId, userId = null, createdBy = null, ...fields } = {}) {
+    create({ guildId: gid = guildId, createdBy = null, ...fields } = {}) {
       if (!gid) throw new UserError("A server is required to store a user record.");
 
       const guild = bucket(gid);
-      const id = userId ? String(userId) : `unassigned-${randomUUID()}`;
-      if (guild.users[id]) {
-        throw new UserError(`<@${userId}> already has a record — use \`/edit-user\` to change it.`);
-      }
+      const id = `student-${randomUUID()}`;
 
       const profile = normalizeProfile(fields);
       profile.roles ??= [];
@@ -346,7 +342,6 @@ export function createUserStore({ file = null, guildId = null } = {}) {
       const now = new Date().toISOString();
       const record = {
         id,
-        userId: userId ? String(userId) : null,
         ...profile,
         createdAt: now,
         updatedAt: now,
@@ -424,9 +419,6 @@ export function createUserStore({ file = null, guildId = null } = {}) {
         );
       }
       if (!fromId) throw new UserError("Only a server member can give reputation.");
-      if (String(existing.userId ?? "") === String(fromId)) {
-        throw new UserError("You can't give reputation to yourself.");
-      }
 
       const points = parseFeedbackPoints(amount);
       const text = parseFeedbackText(feedback);
@@ -442,9 +434,7 @@ export function createUserStore({ file = null, guildId = null } = {}) {
       if (recent) {
         const wait = FEEDBACK_COOLDOWN_MS - (at.getTime() - new Date(recent.at).getTime());
         const hours = Math.max(1, Math.ceil(wait / 3_600_000));
-        const who = existing.userId
-          ? `<@${existing.userId}>`
-          : `**${existing.firstName} ${existing.lastName}**`;
+        const who = `**${existing.firstName} ${existing.lastName}**`;
         throw new UserError(
           `You already gave ${who} reputation — you can give more in about ${hours} ` +
             `hour${hours === 1 ? "" : "s"}.`,

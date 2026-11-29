@@ -265,20 +265,20 @@ counting reads message text, so it only works while message mirroring is on.
 
 ## User database
 
-`/create-user` stores a member's first name, last name, username, date of birth,
-class, gender and a list of roles. Each record belongs to one server and is saved
-to `USERS_FILE` (`data/users.json`), so it survives restarts.
+`/create-user` stores a student's first name, last name, username, date of birth,
+class, gender and a list of roles. Records aren't linked to Discord members, so
+a student can be in the database without an account. Each record belongs to one
+server and is saved to `USERS_FILE` (`data/users.json`), so it survives restarts.
 
 The email is never typed in: it is the username at the school's domain, so
 username `mawa5` becomes `mawa5@schools.vic.edu.au`. Changing the username with
 `/edit-user` moves the email with it.
 
-The `member` is optional: leave it out and the record is **unassigned** — useful
-for people who aren't on Discord yet. Unassigned records are found by their
-username: `/user-info username:` and `/delete-user username:`, and for
-`/edit-user` it's `record-username:` (its own `username` option sets the *new*
-username). Usernames are unique within a server (compared without case), and
-because every email follows the username, so are emails.
+Records are found by their database username: `/user-info username:` and
+`/delete-user username:`, and for `/edit-user` it's `record-username:` (its own
+`username` option sets the *new* username). Usernames are unique within a server
+(compared without case), and because every email follows the username, so are
+emails.
 
 Dates of birth are optional, accepted as `YYYY-MM-DD` or `DD/MM/YYYY` and stored
 as `YYYY-MM-DD`; impossible days and future dates are rejected, and a record with
@@ -289,11 +289,11 @@ record. Records are private by default — `/user-info` only posts publicly when
 
 | Command | What it does | Needs |
 | --- | --- | --- |
-| `/create-user [member] first-name last-name username date-of-birth class gender [roles]` | Adds a record, unassigned without a member; the email is `username@schools.vic.edu.au` | Manage Server |
-| `/give-reputation member feedback [amount]` | Gives 1–10 reputation points and leaves the feedback on the member's record (once a day) | — |
-| `/user-info [member] [username] [public]` | Shows a record — yours by default | — |
-| `/edit-user [member] [record-username] [first-name] [last-name] [username] [date-of-birth] [class] [gender] [roles] [clear-roles]` | Changes only the fields you give; the email follows a new username, `roles` replaces the list and `clear-roles` empties it | Manage Server |
-| `/delete-user [member] [username]` | Deletes the record | Manage Server |
+| `/create-user first-name last-name username date-of-birth class gender [roles]` | Adds a record; the email is `username@schools.vic.edu.au` | Manage Server |
+| `/give-reputation username feedback [amount]` | Gives 1–10 reputation points and leaves the feedback on that record (once a day) | — |
+| `/user-info username [public]` | Shows a record | — |
+| `/edit-user record-username [first-name] [last-name] [username] [date-of-birth] [class] [gender] [roles] [clear-roles]` | Changes only the fields you give; the email follows a new username, `roles` replaces the list and `clear-roles` empties it | Manage Server |
+| `/delete-user username` | Deletes the record | Manage Server |
 | `/mass-add-users [records] [file]` | Adds up to 100 records at once from pasted lines or a `.txt`/`.csv` attachment | Manage Server |
 | `/clean-user-forum [mode] [confirm]` | Lists, then deletes, forum posts that no record points at (`mode: all` for every post) | Manage Server |
 
@@ -342,17 +342,17 @@ edited.
 attached `.txt`/`.csv` file (both can be used together):
 
 ```
-member | first name | last name | username | date of birth | class | gender | roles
-<@123456789012345678> | Ada | Lovelace | ada.l | 1990-12-10 | 10A | Female | Student, Prefect
-<@987654321098765432> | Grace | Hopper | grace.h | 1906-12-09 | 11B | Female
+first name | last name | username | date of birth | class | gender | roles
+Ada | Lovelace | ada.l | 1990-12-10 | 10A | Female | Student, Prefect
+Grace | Hopper | grace.h | 1906-12-09 | 11B | Female
 ```
 
-- `member` is a mention (`<@id>`) or the numeric user ID — or `-` (or blank) to
-  leave the record unassigned; the rest are the same fields `/create-user` takes,
-  and `roles` stays one comma-separated field. `date of birth` can be left blank.
-- There is no email column: each email is the line's username at
-  `schools.vic.edu.au`. Old lines that still carry an email before the username
-  are read too, and that email column is ignored.
+- The fields are the same ones `/create-user` takes, and `roles` stays one
+  comma-separated field. `date of birth` can be left blank.
+- There is no member or email column: each email is the line's username at
+  `schools.vic.edu.au`. Old lines that still begin with a member (`<@id>`, a user
+  ID or `-`) or carry an email before the username are read too, and those
+  columns are ignored.
 - Fields can be separated by `|`, a tab or `;` — handy when pasting from a sheet.
 - Blank lines, `#` lines and `//` lines are ignored, so a header row can be kept
   commented out.
@@ -373,11 +373,11 @@ start at 0, and staff can correct a total with `/edit-user reputation: 12`
 Members give each other reputation with feedback:
 
 ```
-/give-reputation member:@Ada feedback:Helped me with the physics homework amount:2
+/give-reputation username:ada.l feedback:Helped me with the physics homework amount:2
 ```
 
-- `amount` is 1–10 points and defaults to 1. The reply is public, so it mentions
-the member and everyone sees the praise.
+- `amount` is 1–10 points and defaults to 1. The reply is public, so everyone
+sees the praise.
 - The note is kept on the recipient's record (the newest 20 pieces) and shown
 under *Recent feedback* on their record card.
 - One piece of feedback per member per day, so points can't be farmed; you can't

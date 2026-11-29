@@ -11,9 +11,13 @@ import {
 export const REP_COMMANDS = [
   new SlashCommandBuilder()
     .setName("give-reputation")
-    .setDescription("Send a member feedback and give them reputation points.")
-    .addUserOption((option) =>
-      option.setName("member").setDescription("Who you're praising").setRequired(true),
+    .setDescription("Send a student feedback and give them reputation points.")
+    .addStringOption((option) =>
+      option
+        .setName("username")
+        .setDescription("Their database username")
+        .setRequired(true)
+        .setMaxLength(32),
     )
     .addStringOption((option) =>
       option
@@ -31,20 +35,14 @@ export const REP_COMMANDS = [
     ),
 ];
 
+const nameOf = (record) =>
+  `**${record.firstName} ${record.lastName}** (\`${record.username}\`)`;
+
 const HANDLERS = {
   async "give-reputation"({ interaction, guild, options, users }) {
-    const member = options.getUser("member", true);
-    if (member.bot) throw new UserError("Bots don't collect reputation.");
-    if (member.id === interaction.user?.id) {
-      throw new UserError("You can't give reputation to yourself.");
-    }
-
-    const target = users.get(guild.id, member.id);
-    if (!target) {
-      throw new UserError(
-        `<@${member.id}> doesn't have a record yet, so there's nothing to add it to.`,
-      );
-    }
+    const username = options.getString("username", true);
+    const target = users.findByUsername(guild.id, username);
+    if (!target) throw new UserError(`No record with the username **${username}**.`);
 
     const { record, entry } = users.giveReputation({
       guildId: guild.id,
@@ -58,7 +56,7 @@ const HANDLERS = {
       colour: COLORS.record,
       title: "⭐ Reputation given",
       description:
-        `<@${member.id}> received **+${entry.points}** reputation from ` +
+        `${nameOf(record)} received **+${entry.points}** reputation from ` +
         `<@${interaction.user.id}>.`,
       fields: [
         { name: "Feedback", value: entry.text, inline: false },
@@ -71,10 +69,10 @@ const HANDLERS = {
       footer: `Record ${record.username}`,
     });
 
-    // Public on purpose: the praise is the point, and it pings the member.
+    // Public on purpose: praise for a student is worth everyone seeing.
     return {
       message:
-        `⭐ <@${member.id}> — **+${entry.points}** reputation from ` +
+        `⭐ ${nameOf(record)} — **+${entry.points}** reputation from ` +
         `<@${interaction.user.id}>.`,
       embeds: [embed],
     };

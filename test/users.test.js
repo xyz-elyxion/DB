@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -78,63 +78,60 @@ test("creating, finding and persisting records", () => {
 
   try {
     const store = createUserStore({ file });
-    const record = store.create({ guildId: "g1", userId: "u1", createdBy: "mod", ...FIELDS });
+    const record = store.create({ guildId: "g1", createdBy: "mod", ...FIELDS });
 
     assert.equal(record.firstName, "Ada");
+    assert.equal("userId" in record, false, "records have no Discord member");
+    assert.ok(record.id.startsWith("student-"));
     assert.equal(store.count("g1"), 1);
-    assert.equal(store.get("g1", "u1").username, "ada.l");
-    assert.equal(store.findByUsername("g1", "ADA.L").userId, "u1");
+    assert.equal(store.get("g1", record.id).username, "ada.l");
+    assert.equal(store.findByUsername("g1", "ADA.L").id, record.id);
     assert.equal(store.findByUsername("g1", "missing"), null);
 
     const reloaded = createUserStore({ file });
-    assert.equal(reloaded.get("g1", "u1").email, "ada@example.com");
-    assert.equal(reloaded.get("g2", "u1"), null, "guilds are isolated");
+    assert.equal(reloaded.get("g1", record.id).email, "ada@example.com");
+    assert.equal(reloaded.get("g2", record.id), null, "guilds are isolated");
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
 });
 
-test("records are unique per member, username and email", () => {
-  const store = createUserStore();
-  store.create({ guildId: "g1", userId: "u1", ...FIELDS });
-
-  assert.throws(
-    () => store.create({ guildId: "g1", userId: "u1", ...FIELDS }),
-    /already has a record/,
-  );
-  assert.throws(
-    () =>
-      store.create({ guildId: "g1", userId: "u2", ...FIELDS, email: "other@example.com" }),
-    /already used/,
-  );
-  assert.throws(
-    () => store.create({ guildId: "g1", userId: "u3", ...FIELDS, username: "another" }),
-    /already registered/,
-  );
-});
-
-test("a clash names the person even when their record is unassigned", () => {
+test("records are unique by username and email", () => {
   const store = createUserStore();
   store.create({ guildId: "g1", ...FIELDS });
 
   assert.throws(
     () => store.create({ guildId: "g1", ...FIELDS, email: "other@example.com" }),
-    /already used by \*\*Ada Lovelace\*\* \(unassigned\)/,
+    /already used/,
   );
   assert.throws(
     () => store.create({ guildId: "g1", ...FIELDS, username: "another" }),
-    /already registered to \*\*Ada Lovelace\*\* \(unassigned\)/,
+    /already registered/,
+  );
+});
+
+test("a clash names the person the username or email belongs to", () => {
+  const store = createUserStore();
+  store.create({ guildId: "g1", ...FIELDS });
+
+  assert.throws(
+    () => store.create({ guildId: "g1", ...FIELDS, email: "other@example.com" }),
+    /already used by \*\*Ada Lovelace\*\*/,
+  );
+  assert.throws(
+    () => store.create({ guildId: "g1", ...FIELDS, username: "another" }),
+    /already registered to \*\*Ada Lovelace\*\*/,
   );
 });
 
 test("updating only touches the given fields", () => {
   const store = createUserStore();
-  store.create({ guildId: "g1", userId: "u1", ...FIELDS });
-  const before = store.get("g1", "u1");
+  const created = store.create({ guildId: "g1", ...FIELDS });
+  const before = store.get("g1", created.id);
 
   const { record, changed } = store.update({
     guildId: "g1",
-    recordId: "u1",
+    recordId: created.id,
     class: "11B",
     roles: "",
   });
@@ -146,18 +143,20 @@ test("updating only touches the given fields", () => {
   assert.equal(record.createdAt, before.createdAt);
 
   assert.throws(
-    () => store.update({ guildId: "g1", recordId: "u2", class: "10A" }),
+    () => store.update({ guildId: "g1", recordId: "nope", class: "10A" }),
     /doesn't exist/,
   );
-  assert.throws(() => store.update({ guildId: "g1", recordId: "u1" }), /at least one field/);
+  assert.throws(
+    () => store.update({ guildId: "g1", recordId: created.id }),
+    /at least one field/,
+  );
 });
 
-test("a record can exist without a member", () => {
+test("every record gets its own id and can be edited and removed", () => {
   const store = createUserStore();
   const record = store.create({ guildId: "g1", ...FIELDS });
 
-  assert.equal(record.userId, null, "unassigned");
-  assert.ok(record.id, "still gets its own id");
+  assert.ok(record.id);
   assert.equal(store.get("g1", record.id).username, "ada.l");
   assert.equal(store.findByUsername("g1", "ada.l").id, record.id);
 
@@ -167,16 +166,55 @@ test("a record can exist without a member", () => {
     class: "11B",
   });
   assert.equal(updated.class, "11B");
-  assert.equal(updated.userId, null, "editing does not assign a member");
+  assert.equal("userId" in updated, false);
   assert.equal(store.remove("g1", record.id).id, record.id);
   assert.equal(store.count("g1"), 0);
 });
 
 test("removing a record returns it and forgets it", () => {
   const store = createUserStore();
-  store.create({ guildId: "g1", userId: "u1", ...FIELDS });
+  const record = store.create({ guildId: "g1", ...FIELDS });
 
-  assert.equal(store.remove("g1", "u1").userId, "u1");
-  assert.equal(store.get("g1", "u1"), null);
-  assert.equal(store.remove("g1", "u1"), null);
+  assert.equal(store.remove("g1", record.id).id, record.id);
+  assert.equal(store.get("g1", record.id), null);
+  assert.equal(store.remove("g1", record.id), null);
+});
+
+test("old saves lose their member link but keep their id and points", () => {
+  const dir = mkdtempSync(join(tmpdir(), "users-"));
+  const file = join(dir, "users.json");
+  writeFileSync(
+    file,
+    JSON.stringify({
+      guilds: {
+        g1: {
+          users: {
+            u2: {
+              id: "u2",
+              userId: "u2",
+              firstName: "Ada",
+              lastName: "Lovelace",
+              email: "ada@example.com",
+              username: "ada.l",
+              class: "10A",
+              gender: "Female",
+              roles: [],
+              reputation: { score: 5 },
+            },
+          },
+        },
+      },
+    }),
+  );
+
+  try {
+    const store = createUserStore({ file });
+    const record = store.findByUsername("g1", "ada.l");
+    assert.equal(record.id, "u2");
+    assert.equal("userId" in record, false);
+    assert.equal(record.reputation, 5);
+    assert.equal(store.get("g1", "u2").id, "u2");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });

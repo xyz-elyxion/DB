@@ -128,7 +128,6 @@ function formatRecord(record) {
     class: record.class,
     gender: record.gender,
     roles: Array.isArray(record.roles) ? record.roles : [],
-    discord: record.userId ? `<@${record.userId}>` : "not linked",
     // Reputation is part of the record, so Dave can answer about it too.
     reputation_points: normalizeReputation(record.reputation),
   };
