@@ -25,6 +25,8 @@ import { planReplication } from "./lib/planner.js";
 import { previewName } from "./lib/preview.js";
 import { REP_COMMANDS, runRepCommand } from "./lib/repcommands.js";
 import { snapshotGuild } from "./lib/snapshot.js";
+import { TICKET_COMMANDS, handleTicketButton, runTicketCommand } from "./lib/ticketcommands.js";
+import { createTicketStore } from "./lib/tickets.js";
 import { USER_COMMANDS, runUserCommand } from "./lib/usercommands.js";
 import { createUserForum, syncExistingUserPosts } from "./lib/userposts.js";
 import { createUserStore } from "./lib/users.js";
@@ -96,6 +98,9 @@ const counting = createCountingStore({ file: config.countingFile, guildId: confi
 // all on disk in the same file.
 const users = createUserStore({ file: config.usersFile });
 
+// Support tickets: where the panel lives, who answers, and every ticket opened.
+const tickets = createTicketStore({ file: config.ticketsFile });
+
 // One-time keys let someone outside the servers ask Dave (/dave-key makes them).
 const daveKeys = createDaveKeyStore({ file: config.daveKeysFile });
 
@@ -162,7 +167,8 @@ if (config.enableMemberEvents) {
 
 // Commands are registered in the main server and the preview, and nowhere else.
 client.on(Events.InteractionCreate, async (interaction) => {
-  if (!interaction.isChatInputCommand()) return;
+  // The ticket panel and every open ticket use buttons.
+  if (!interaction.isChatInputCommand() && !interaction.isButton()) return;
 
   if (!interaction.guildId || !commandGuildIds.has(interaction.guildId)) {
     await interaction
@@ -173,6 +179,10 @@ client.on(Events.InteractionCreate, async (interaction) => {
       .catch(() => {});
     return;
   }
+
+  const handledByTicketButton = await handleTicketButton(interaction, { tickets });
+  if (handledByTicketButton) return;
+  if (!interaction.isChatInputCommand()) return;
 
   // The database and levelling belong to the main server, so a command run from
   // the preview reads and writes the main server's data, not a second empty copy.
@@ -205,6 +215,13 @@ client.on(Events.InteractionCreate, async (interaction) => {
     guild: dataGuild,
   });
   if (handledByReputation) return;
+
+  const handledByTickets = await runTicketCommand(interaction, {
+    tickets,
+    // Channels live in the server the command was run in, not in dataGuild.
+    guild: interaction.guild,
+  });
+  if (handledByTickets) return;
 
   const handledByEmbeds = await runEmbedCommand(interaction, {
     guilds: [mainGuild, previewGuild].filter(Boolean),
@@ -459,6 +476,7 @@ client.once(Events.ClientReady, async (readyClient) => {
     ...COUNTING_COMMANDS,
     ...USER_COMMANDS,
     ...REP_COMMANDS,
+    ...TICKET_COMMANDS,
     ...EMBED_COMMANDS,
     ...DAVE_COMMANDS,
   ];

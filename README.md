@@ -381,6 +381,23 @@ praise yourself or a bot, and the member needs a record first.
 There is no separate reputation store and no leaderboard — the points and the
 feedback exist only on the record they belong to.
 
+### Tickets
+
+`/ticket-setup channel:#support staff-role:@Staff` (Manage Server) posts a panel
+with an **Open a ticket** button and remembers the channel and role in
+`TICKETS_FILE` (`data/tickets.json`), so open tickets survive a restart.
+
+- A member presses **Open a ticket** and gets a private channel named
+  `ticket-0001`, created under the panel's category. Only they, the staff role
+  and the bot can see it, and the staff role is pinged.
+- One open ticket per member: pressing the button again points them at the one
+  they already have.
+- The opener, or anyone with Manage Server, closes it with the **Close ticket**
+  button or `/ticket-close`. Closing posts a notice, renames the channel to
+  `closed-0001` and stops replies — the history is kept, nothing is deleted.
+- The bot needs **Manage Channels** in the server, and the staff role needs to be
+  able to see the panel's category when that category is private.
+
 ## Dave, the database assistant
 
 Start a message with **Dave** and the bot answers from the student database —
