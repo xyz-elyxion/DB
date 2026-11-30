@@ -495,6 +495,11 @@ that its commands only work there. Records, XP and the counting chain belong to
 the main server, so a command run from the preview changes the same database and
 levels; moderation acts on the server it was run in.
 
+The preview itself never keeps the bot's private replies. A command run there
+does its work and answers privately as usual, and then that reply — the one
+Discord tags *Only you can see this* — is removed, so the mirror stays free of
+the bot's own notes. Replies everyone can see (`public: true`) are left alone.
+
 ## Embeds
 
 Every embed the bot posts is drawn in one style: an accent colour per kind, a

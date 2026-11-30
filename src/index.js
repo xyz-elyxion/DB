@@ -25,6 +25,7 @@ import { createLiveSync } from "./lib/live.js";
 import { MOD_COMMANDS, postCase, runModerationCommand } from "./lib/moderation.js";
 import { planReplication } from "./lib/planner.js";
 import { previewName } from "./lib/preview.js";
+import { takeBackPrivateReply } from "./lib/previewreply.js";
 import { REP_COMMANDS, runRepCommand } from "./lib/repcommands.js";
 import { snapshotGuild } from "./lib/snapshot.js";
 import { TICKET_COMMANDS, handleTicketButton, runTicketCommand } from "./lib/ticketcommands.js";
@@ -182,6 +183,20 @@ if (config.enableMemberEvents) {
 
 // Commands are registered in the main server and the preview, and nowhere else.
 client.on(Events.InteractionCreate, async (interaction) => {
+  try {
+    await answerInteraction(interaction);
+  } catch (error) {
+    console.error("Could not answer an interaction:", error.message);
+  } finally {
+    // A command run from the preview still works, but the preview is a mirror:
+    // it doesn't keep the bot's "Only you can see this" replies. Public replies
+    // are left alone, so this only ever deletes what nobody else could see.
+    if (interaction.guildId === config.targetId) await takeBackPrivateReply(interaction);
+  }
+});
+
+/** One slash command or button press, from the main server or the preview. */
+async function answerInteraction(interaction) {
   // The ticket panel and every open ticket use buttons.
   if (!interaction.isChatInputCommand() && !interaction.isButton()) return;
 
@@ -257,7 +272,7 @@ client.on(Events.InteractionCreate, async (interaction) => {
     invites: inviteGuard,
     joinBlocks,
   });
-});
+}
 
 /** Hand out every role reward the member has now reached (never removes any). */
 async function syncLevelRoles(guild, userId, level) {
