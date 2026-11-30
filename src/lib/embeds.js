@@ -65,8 +65,12 @@ export function styledEmbed({
 const inline = (name, value) => ({ name, value: value || "—", inline: true });
 const block = (name, value) => ({ name, value: value || "—", inline: false });
 
-/** A member's database record, shown by /user-info and in their forum post. */
-export function userRecordCard(record, { authorName = null } = {}) {
+/**
+ * A member's database record, shown by /user-info and in their forum post.
+ * `feedbackText` lets a card recovered from an older embed keep the notes it
+ * already showed, since the entry dates behind them are gone.
+ */
+export function userRecordCard(record, { authorName = null, feedbackText = null } = {}) {
   const birthday = record.dateOfBirth || null;
   const age = birthday ? ageFromDateOfBirth(birthday) : null;
   const roles = Array.isArray(record.roles) ? record.roles : [];
@@ -79,6 +83,10 @@ export function userRecordCard(record, { authorName = null } = {}) {
       return `⭐ +${entry.points} from <@${entry.fromId}> — ${text}`;
     })
     .join("\n");
+  const recentFeedback =
+    feedbackText === null || feedbackText === undefined
+      ? feedback || "No feedback yet"
+      : String(feedbackText).slice(0, 1024).trim() || "No feedback yet";
 
   const name = `${record.firstName ?? ""} ${record.lastName ?? ""}`.trim() || "Unnamed record";
 
@@ -96,7 +104,7 @@ export function userRecordCard(record, { authorName = null } = {}) {
       inline("Class", record.class),
       inline("Gender", record.gender),
       inline("Reputation", `${score} ⭐`),
-      block("Recent feedback", feedback || "No feedback yet"),
+      block("Recent feedback", recentFeedback),
       block("Roles", roles.length ? roles.map((role) => `\`${role}\``).join(", ") : "None"),
     ],
     footer: `Last updated ${record.updatedAt?.slice?.(0, 10) ?? "unknown"}`,
@@ -195,6 +203,25 @@ const fieldMap = (data) =>
       .map((field) => [lower(field.name), String(field.value ?? "")]),
   );
 
+const withoutBackticks = (value) => String(value ?? "").replace(/`/g, "").trim();
+const cardList = (value) =>
+  withoutBackticks(value)
+    .split(/\s*,\s*/)
+    .filter((item) => item && !/^(none|—|-)$/i.test(item));
+
+/** "12 ⭐" -> 12; anything unreadable keeps the old total of zero. */
+function cardNumber(value) {
+  const match = /\d[\d,]*/.exec(String(value ?? ""));
+  return match ? Number(match[0].replace(/,/g, "")) : 0;
+}
+
+/** The card's own notes, unless the field was just the empty placeholder. */
+function cardFeedback(value) {
+  const text = String(value ?? "").trim();
+  if (!text || /^(—|-|no feedback yet)$/i.test(text)) return null;
+  return text;
+}
+
 function oldUserRecord(data) {
   const fields = fieldMap(data);
   const roles = (fields.get("roles") ?? "").replace(/`/g, "").trim();
@@ -208,10 +235,51 @@ function oldUserRecord(data) {
       dateOfBirth: birthday,
       class: fields.get("class") ?? "—",
       gender: fields.get("gender") ?? "—",
+      reputation: cardNumber(fields.get("reputation")),
       roles: roles && lower(roles) !== "none" ? roles.split(/\s*,\s*/).filter(Boolean) : [],
       updatedAt: null,
     },
-    { authorName: data.author?.name ?? null },
+    {
+      authorName: data.author?.name ?? null,
+      feedbackText: cardFeedback(fields.get("recent feedback")),
+    },
+  );
+}
+
+/**
+ * A record card that already has the style tag but predates *Recent feedback*:
+ * it is rebuilt from its own fields, so the missing field appears without
+ * touching the data on it.
+ */
+function styledUserRecord(data) {
+  const fields = fieldMap(data);
+  const name = String(data.title ?? "")
+    .replace(/^[^\p{L}\p{N}]+/u, "")
+    .trim();
+  const [firstName = "Unknown", ...rest] = name.split(/\s+/);
+  const birthday = /^\d{4}-\d{2}-\d{2}/.exec(fields.get("date of birth") ?? "")?.[0] ?? null;
+
+  return userRecordCard(
+    {
+      firstName,
+      lastName: rest.join(" "),
+      username:
+        withoutBackticks(data.description) ||
+        fields.get("username") ||
+        data.author?.name ||
+        "unknown",
+      email: fields.get("email") ?? "—",
+      dateOfBirth: birthday,
+      class: fields.get("class") ?? "—",
+      gender: fields.get("gender") ?? "—",
+      reputation: cardNumber(fields.get("reputation")),
+      roles: cardList(fields.get("roles")),
+      updatedAt: data.timestamp ?? null,
+    },
+    {
+      authorName: data.author?.name ?? null,
+      feedbackText: cardFeedback(fields.get("recent feedback")),
+    },
   );
 }
 
@@ -251,6 +319,22 @@ function oldPanel(data, { title, colour }) {
     footer: data.footer?.text ?? "",
   });
 }
+
+/**
+ * Cards that already carry the style tag but are missing a field added later.
+ * They are only upgraded once — the rebuilt card has the field, so the next run
+ * sees it as current.
+ */
+export const EMBED_UPGRADES = [
+  {
+    kind: "user-record",
+    detect: (data) =>
+      String(data.title ?? "").trim().startsWith("👤") &&
+      fieldMap(data).has("email") &&
+      !fieldMap(data).has("recent feedback"),
+    build: styledUserRecord,
+  },
+];
 
 /**
  * The old embeds the bot itself posted, and how each becomes a new one. Anything
@@ -324,7 +408,11 @@ export const EMBED_CONVERTERS = [
 export function restyleEmbed(embed) {
   const data = embed?.data ?? embed ?? {};
   if (!data || typeof data !== "object") return { embed: null, kind: null };
-  if (isStyledEmbed(data)) return { embed: null, kind: "current" };
+  if (isStyledEmbed(data)) {
+    const upgrade = EMBED_UPGRADES.find((candidate) => candidate.detect(data));
+    if (!upgrade) return { embed: null, kind: "current" };
+    return { embed: upgrade.build(data), kind: upgrade.kind };
+  }
 
   const converter = EMBED_CONVERTERS.find((candidate) => candidate.detect(data));
   if (!converter) return { embed: null, kind: null };

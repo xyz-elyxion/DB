@@ -511,8 +511,10 @@ Messages posted before this style existed keep their old look until you run
 servers — text and announcement channels, plus active and archived forum posts —
 and rewrites the old record cards, rank cards, leaderboards, level settings,
 counting stats, moderation cases, deleted-record notices and the #join-server
-card. Other bots' embeds and mirrored messages from people are left exactly as
-they are, and running it again changes nothing, so it is safe to repeat.
+card. Record cards posted before the *Recent feedback* field existed are rebuilt
+with it (and keep their reputation total and any notes they showed). Other bots'
+embeds and mirrored messages from people are left exactly as they are, and
+running it again changes nothing, so it is safe to repeat.
 
 - `dry-run: true` reports how many would change without editing anything.
 - `limit` is how many recent messages per channel to read (default 100, up to

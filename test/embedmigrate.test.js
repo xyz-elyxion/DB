@@ -89,6 +89,59 @@ test("the old user record becomes the new card, keeping its data", () => {
   assert.ok(isStyledEmbed(data));
 });
 
+test("a card posted before Recent feedback existed gets that field", () => {
+  const card = new EmbedBuilder()
+    .setColor(0xeb459e)
+    .setAuthor({ name: "ada.l" })
+    .setTitle("👤 Ada Lovelace")
+    .setDescription("`ada.l`")
+    .addFields(
+      { name: "Email", value: "ada.l@schools.vic.edu.au", inline: true },
+      { name: "Date of birth", value: "1990-12-10 (age 35)", inline: true },
+      { name: "Class", value: "10A", inline: true },
+      { name: "Gender", value: "Female", inline: true },
+      { name: "Reputation", value: "7 ⭐", inline: true },
+      { name: "Roles", value: "`Student`, `Prefect`" },
+    )
+    .setFooter({ text: "Last updated 2026-01-02 • Mirror Bot v2" })
+    .setTimestamp(new Date("2026-01-02T00:00:00Z"));
+
+  const { embed, kind } = restyleEmbed(card);
+  assert.equal(kind, "user-record");
+
+  const data = embed.toJSON();
+  const fields = Object.fromEntries(data.fields.map((field) => [field.name, field.value]));
+
+  assert.equal(fields["Recent feedback"], "No feedback yet");
+  assert.equal(data.title, "👤 Ada Lovelace");
+  assert.equal(fields.Reputation, "7 ⭐");
+  assert.equal(fields.Class, "10A");
+  assert.equal(fields.Roles, "`Student`, `Prefect`");
+  assert.equal(fields.Discord, undefined, "a baked-in Discord link isn't added back");
+
+  // The rebuilt card has the field, so a second run leaves it alone.
+  assert.equal(restyleEmbed(embed).kind, "current");
+});
+
+test("an old card that already shows feedback keeps its notes", () => {
+  const card = new EmbedBuilder()
+    .setColor(0xeb459e)
+    .setTitle("User record")
+    .addFields(
+      { name: "First name", value: "Ada", inline: true },
+      { name: "Last name", value: "Lovelace", inline: true },
+      { name: "Username", value: "ada.l", inline: true },
+      { name: "Reputation", value: "12 ⭐", inline: true },
+      { name: "Recent feedback", value: "⭐ +2 from <@123> — Helped in class" },
+    );
+
+  const fields = Object.fromEntries(
+    restyleEmbed(card).embed.toJSON().fields.map((field) => [field.name, field.value]),
+  );
+  assert.equal(fields["Recent feedback"], "⭐ +2 from <@123> — Helped in class");
+  assert.equal(fields.Reputation, "12 ⭐");
+});
+
 test("old rank, leaderboard, counting, case and join embeds convert", () => {
   const rank = restyleEmbed(oldRank());
   assert.equal(rank.kind, "rank");
