@@ -244,6 +244,7 @@ async function answerInteraction(interaction) {
   const handledByReputation = await runRepCommand(interaction, {
     users,
     changes,
+    forum: userForum,
     guild: dataGuild,
   });
   if (handledByReputation) return;

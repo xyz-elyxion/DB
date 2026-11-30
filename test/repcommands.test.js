@@ -136,6 +136,24 @@ test("feedback needs a record and only one note per day", async () => {
   assert.equal(ada(users).reputation, 1, "the second note adds nothing");
 });
 
+test("giving reputation refreshes the record's forum post", async () => {
+  const { users } = storeWithAda();
+  const synced = [];
+  const forum = {
+    async sync(record) {
+      synced.push(record.username);
+      return "t1";
+    },
+  };
+
+  const interaction = interactionFor({ options: { username: "ada.l", feedback: "Nice" } });
+  await runRepCommand(interaction, { users, guild: { id: "g1" }, forum });
+
+  assert.deepEqual(synced, ["ada.l"], "the forum post is edited after the points change");
+  assert.equal(ada(users).forumThreadId, "t1", "the post id is remembered on the record");
+  assert.match(interaction.replies[0].content, /forum post is up to date/);
+});
+
 test("reputation given is recorded for the daily summary", async () => {
   const { users } = storeWithAda();
   const changes = createDbChangeStore({ guildId: "g1" });

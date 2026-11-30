@@ -6,6 +6,7 @@ import {
   MAX_FEEDBACK_POINTS,
   normalizeReputation,
 } from "./reputation.js";
+import { syncUserPost } from "./userposts.js";
 
 /** Any member can use this — it is how reputation grows. */
 export const REP_COMMANDS = [
@@ -39,7 +40,7 @@ const nameOf = (record) =>
   `**${record.firstName} ${record.lastName}** (\`${record.username}\`)`;
 
 const HANDLERS = {
-  async "give-reputation"({ interaction, guild, options, users, changes }) {
+  async "give-reputation"({ interaction, guild, options, users, changes, forum }) {
     const username = options.getString("username", true);
     const target = users.findByUsername(guild.id, username);
     if (!target) throw new UserError(`No record with the username **${username}**.`);
@@ -78,11 +79,15 @@ const HANDLERS = {
       footer: `Record ${record.username}`,
     });
 
+    // The forum post is the public copy of the record, so it follows the card.
+    const threadId = await syncUserPost({ forum, users, guild, record });
+
     // Public on purpose: praise for a student is worth everyone seeing.
     return {
       message:
         `⭐ ${nameOf(record)} — **+${entry.points}** reputation from ` +
-        `<@${interaction.user.id}>.`,
+        `<@${interaction.user.id}>.` +
+        (threadId ? `\nTheir forum post is up to date: <#${threadId}>.` : ""),
       embeds: [embed],
     };
   },

@@ -383,6 +383,8 @@ sees the praise.
 under *Recent feedback* on their record card.
 - One piece of feedback per member per day, so points can't be farmed; you can't
 praise yourself or a bot, and the member needs a record first.
+- The recipient's post in the user forum is updated straight away, so the card
+there shows the new points and the feedback it just received.
 - Dave reads reputation like any other field, so `Dave how much reputation does
   Ada have?` answers from the database.
 
